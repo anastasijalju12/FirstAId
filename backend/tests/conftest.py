@@ -21,6 +21,7 @@ if "test" not in TEST_DATABASE_URL.rsplit("/", 1)[-1]:
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_ENV"] = "test"
 os.environ["ML_CLIENT"] = "mock"
+os.environ["DAILY_REFRESH_ENABLED"] = "false"  # tests drive the daily job directly
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

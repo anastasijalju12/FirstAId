@@ -8,6 +8,7 @@ import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, SeverityBadge, SimulatedBadge,
   StatusBadge, Table, Tabs, Td, fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
 } from "../components/ui";
+import { RefreshAllPanel } from "../components/RefreshAll";
 import { TransferForm } from "./Inventory";
 
 type Lookups = ReturnType<typeof useLookups>;
@@ -236,6 +237,7 @@ function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; 
 
   return (
     <Card title="Recommendations">
+      <RefreshAllPanel onDone={() => { setNotice(null); reload(); }} />
       <div className="mb-3 grid gap-3 md:grid-cols-4">
         <Field label="Status" hint="By default superseded recommendations are hidden.">
           <Select value={f.status} onChange={set("status")} placeholder="All current"

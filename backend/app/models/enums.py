@@ -127,3 +127,15 @@ class RecommendationStatus(StrEnum):
 class ForecastFrequency(StrEnum):
     DAILY = "DAILY"
     WEEKLY = "WEEKLY"
+
+
+class JobTrigger(StrEnum):
+    SCHEDULED = "SCHEDULED"  # the daily run (on time or caught up at startup)
+    MANUAL = "MANUAL"  # "Refresh all recommendations" clicked by a person
+
+
+class JobStatus(StrEnum):
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"  # every pair processed
+    PARTIAL = "PARTIAL"  # finished, but some pairs failed (see summary)
+    FAILED = "FAILED"  # the job itself failed (e.g. database unavailable); the daily run is retried

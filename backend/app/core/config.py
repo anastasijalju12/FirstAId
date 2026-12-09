@@ -27,14 +27,30 @@ class Settings(BaseSettings):
     expiry_warning_days: int = 30
     currency: str = "RSD"
 
+    # Daily "refresh all recommendations" job (forecast + optimize for every active resource x location).
+    daily_refresh_enabled: bool = True
+    daily_refresh_time: str = Field(default="06:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    app_timezone: str = "Europe/Belgrade"
+
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
+    @property
+    def daily_refresh_hour_minute(self) -> tuple[int, int]:
+        h, m = self.daily_refresh_time.split(":")
+        return int(h), int(m)
+
     @model_validator(mode="after")
     def _check_ml(self) -> "Settings":
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(self.app_timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"APP_TIMEZONE '{self.app_timezone}' is not a known time zone") from exc
         if self.ml_client == "http" and not self.ml_service_url:
             raise ValueError("ML_SERVICE_URL must be set when ML_CLIENT=http")
         if self.app_env == "production" and self.ml_client == "mock" and not self.allow_mock_ml_in_production:

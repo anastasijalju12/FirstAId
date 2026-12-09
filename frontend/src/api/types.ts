@@ -308,3 +308,34 @@ export interface DashboardSummary {
   pending_recommendations: Recommendation[];
   latest_forecasts: ForecastRun[];
 }
+export interface RefreshSummary {
+  pairs_total: number;
+  processed: number;
+  failed: number;
+  recommendations_created: number;
+  alerts_raised: number;
+  failures: { resource_id: number; resource_name: string; location_id: number; location_name: string; error: string }[];
+  duration_seconds: number;
+  is_simulated: boolean;
+  error?: string;
+}
+export interface JobRun {
+  id: number;
+  job_name: string;
+  trigger: "SCHEDULED" | "MANUAL";
+  run_date: string;
+  status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED";
+  attempts: number;
+  started_at: string;
+  finished_at: string | null;
+  summary: RefreshSummary | null;
+}
+export interface RefreshStatus {
+  daily_enabled: boolean;
+  daily_time: string;
+  timezone: string;
+  next_scheduled_at: string | null;
+  running: boolean;
+  last_scheduled_run: JobRun | null;
+  last_run: JobRun | null;
+}

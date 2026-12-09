@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { attentionChanged } from "../api/attention";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
-import type { Alert, AlertStatus, DashboardSummary, Recommendation } from "../api/types";
+import type { Alert, AlertStatus, DashboardSummary, Recommendation, RefreshStatus } from "../api/types";
 import {
   Badge, Button, Card, Empty, ErrorBox, Loading, Modal, SeverityBadge, SimulatedBadge, Stat, StatusBadge, Table, Td,
   fmtDate, fmtDateTime, fmtNum, label, useLoad,
 } from "../components/ui";
+import { LastAutomaticRefresh } from "../components/RefreshAll";
 import { AcceptForm, ModifyForm, RejectForm, SuggestedActions, alertLink, recommendationLink } from "./Alerts";
 
 type Lookups = ReturnType<typeof useLookups>;
@@ -154,6 +155,7 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
     api.get<Recommendation>(`/recommendations/${id}`).then((rec) => setDecision({ kind, rec })).catch((e: Error) => setActionError(e.message));
   };
   const nothing = data.recent_alerts.length === 0 && data.pending_recommendations.length === 0;
+  const refresh_ = useLoad(() => api.get<RefreshStatus>("/recommendations/refresh-all/status"), []);
 
   return (
     <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
@@ -169,6 +171,7 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
         </h2>
         <Link className="text-sm text-blue-700" to="/alerts">All alerts and recommendations →</Link>
       </div>
+      <div className="-mt-2"><LastAutomaticRefresh status={refresh_.data} /></div>
       {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox error={actionError} />
       {nothing ? <Empty>Nothing needs attention right now.</Empty> : (

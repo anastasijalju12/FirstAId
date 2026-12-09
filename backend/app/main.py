@@ -1,3 +1,8 @@
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -9,9 +14,32 @@ from app.core.database import get_engine
 from app.core.errors import DomainError, InsufficientStockError
 
 
+log = logging.getLogger(__name__)
+# Application logs (e.g. the daily refresh) at INFO; uvicorn configures only its own loggers.
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Starts the daily refresh loop (DAILY_REFRESH_ENABLED); it is cancelled on shutdown."""
+    task = None
+    if get_settings().daily_refresh_enabled:
+        from app.services.scheduler import daily_loop
+
+        task = asyncio.create_task(daily_loop(), name="daily-refresh")
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
+        lifespan=lifespan,
         title="FirstAId API",
         version="0.1.0",
         description="Medical resource inventory, procurement and ML-assisted planning. "

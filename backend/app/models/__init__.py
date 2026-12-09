@@ -5,6 +5,7 @@ from app.models.batch import Batch
 from app.models.consumption import ConsumptionRecord
 from app.models.forecast import Forecast
 from app.models.inventory import InventoryBalance
+from app.models.job_run import JobRun
 from app.models.location import Location
 from app.models.medical_equipment import MedicalEquipment
 from app.models.medicine import Medicine
@@ -22,6 +23,7 @@ __all__ = [
     "ExpectedDelivery",
     "Forecast",
     "InventoryBalance",
+    "JobRun",
     "Location",
     "MedicalEquipment",
     "Medicine",

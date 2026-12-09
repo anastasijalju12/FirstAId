@@ -88,6 +88,9 @@ All settings come from environment variables or `backend/.env`; see `backend/.en
 | `ML_SERVICE_URL`, `ML_TIMEOUT_SECONDS` | Address and timeout of the ML service when `ML_CLIENT=http` |
 | `EXPIRY_WARNING_DAYS` | How early "expiring soon" alerts are raised (default 30) |
 | `CURRENCY` | Currency label for stock value (default RSD) |
+| `DAILY_REFRESH_ENABLED` | Run "refresh all recommendations" automatically every day (default true) |
+| `DAILY_REFRESH_TIME` | Local time of the daily run, HH:MM (default 06:00) |
+| `APP_TIMEZONE` | Time zone for the daily run (default Europe/Belgrade) |
 | `CORS_ORIGINS` | Allowed frontend origins |
 
 In `production` the mock is refused unless `ALLOW_MOCK_ML_IN_PRODUCTION=true`.
@@ -104,8 +107,9 @@ The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_cl
 4. **Recommendations.** "Get recommendations" sends the forecast, stock, batches, supplier offers and other locations' stock to the optimizer and stores its PURCHASE or TRANSFER suggestions. A new run supersedes undecided older suggestions for the same resource and location.
 5. **Decision.** Accepting a PURCHASE creates a purchase order and an expected delivery, but stock changes only when the delivery is received. Accepting a TRANSFER changes nothing until the transfer is carried out.
 6. **Alerts.** Rule alerts (low stock, expiring soon, delayed delivery) are re-evaluated after every change; "Re-check alerts now" re-evaluates them on demand for conditions caused only by time passing. ML alerts come from optimization runs. An alert and an open recommendation for the same resource at the same location are linked: the alert lists it as a "Suggested action" (with Accept), the recommendation lists the alert as "Related alert".
-7. **Needs attention.** The dashboard starts with open alerts and recommendations waiting for a decision, with their actions in place; the badge on "Alerts & Recommendations" counts open alerts plus undecided recommendations.
-8. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
+7. **Refresh all.** "Refresh all recommendations" (Recommendations tab) runs forecast + optimization for every active resource at every location that has stock or movements; one failing pair does not stop the rest. The same job runs automatically every day at `DAILY_REFRESH_TIME`; if the backend was not running at that time, it runs as soon as the backend starts that day (catch-up). Each run is recorded in `job_runs`; a database advisory lock and a unique row per day prevent overlapping or repeated runs, also with several backend processes.
+8. **Needs attention.** The dashboard starts with open alerts and recommendations waiting for a decision, with their actions in place; the badge on "Alerts & Recommendations" counts open alerts plus undecided recommendations.
+9. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
 
 Design choices and their reasons are in `docs/DECISIONS.md`.
 

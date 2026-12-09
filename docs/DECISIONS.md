@@ -173,3 +173,22 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   (red when an open alert is critical or high, amber otherwise), from `GET /dashboard/attention`; it refreshes on
   navigation, after each action and every 60 s. Acknowledging an alert takes it off the badge but keeps it listed
   until resolved — "acknowledged" means "someone is on it".
+
+## Round 2 (part A: refresh all + daily run)
+
+- **implementation** `POST /recommendations/refresh-all` runs `recommendation_service.optimize` (with a fresh
+  forecast) for every active resource × location that has inventory rows or stock movements — the same code path as
+  "Get recommendations", so the supersede rule applies. Each pair has its own session and transaction; a failing
+  pair is rolled back, logged and listed in the summary (status PARTIAL), and the run continues. Rule alerts are
+  re-evaluated once at the end. The work runs in a worker thread so the API stays responsive.
+- **implementation** The daily run is an asyncio task started in the FastAPI lifespan (no Celery). It checks every
+  5 minutes (or exactly at the due time): "is it past DAILY_REFRESH_TIME (APP_TIMEZONE) and has today's scheduled run
+  not completed?" — the same check gives the catch-up after a missed morning. Guards: a PostgreSQL advisory lock held
+  for the whole run (manual and scheduled runs share it, a manual click during a run gets 409), and a partial unique
+  index on `job_runs (job_name, run_date) WHERE trigger = 'SCHEDULED'`. A FAILED daily run (the job itself failed,
+  e.g. database down) is retried on the next checks, at most 3 attempts per day; a RUNNING row left by a crashed
+  process is treated as failed, because nobody holds the lock. Tests switch the loop off (DAILY_REFRESH_ENABLED=false)
+  and drive the job directly.
+- **open question** The supersede rule replaces undecided proposals, including MODIFIED ones, so the daily run
+  replaces a recommendation a user edited but did not accept yet. Kept as specified; asked the user whether MODIFIED
+  recommendations should survive automatic runs.

@@ -1,7 +1,9 @@
+import asyncio
+
 from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import DB, ML, Limit, Offset, refresh_alerts, set_total
-from app.models.enums import RecommendationStatus, RecommendationType
+from app.models.enums import JobTrigger, RecommendationStatus, RecommendationType
 from app.schemas.recommendations import (
     AcceptResult,
     OptimizeRequest,
@@ -10,7 +12,8 @@ from app.schemas.recommendations import (
     RecommendationRead,
     RecommendationUpdate,
 )
-from app.services import recommendation_service
+from app.schemas.jobs import JobRunRead, RefreshStatus
+from app.services import recommendation_service, refresh_service
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
 
@@ -48,6 +51,20 @@ async def generate_recommendations(data: OptimizeRequest, db: DB, ml: ML):
     result = await recommendation_service.optimize(db, ml, data)
     refresh_alerts(db)
     return result
+
+
+@router.post("/refresh-all", response_model=JobRunRead)
+async def refresh_all_recommendations(ml: ML):
+    """Forecast + optimize every active resource at every location with stock or movements (the same work as the
+    daily run). One failing pair does not stop the others: see summary.failed / summary.failures. 409 while a
+    refresh is already running."""
+    return await asyncio.to_thread(refresh_service.run_blocking, ml, JobTrigger.MANUAL)
+
+
+@router.get("/refresh-all/status", response_model=RefreshStatus)
+def refresh_all_status():
+    """Daily schedule, whether a refresh is running, and the last automatic and last overall run."""
+    return refresh_service.status()
 
 
 @router.get("/{rec_id}", response_model=RecommendationRead)
