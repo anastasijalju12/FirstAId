@@ -109,7 +109,7 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   quantity ≥ minimum order quantity and ≤ supplier's stated available quantity, locations exist, belong to the same
   organization and differ; accepting a TRANSFER also checks that the source has enough usable stock.
 - **agreed** Recommendation status `SUPERSEDED` (added by migration `a7b7d01c226a`). When an optimization run for a
-  resource + destination location succeeds, that pair's older PENDING and MODIFIED recommendations become
+  resource + destination location succeeds, that pair's older PENDING (since round 2: not MODIFIED, see below) recommendations become
   SUPERSEDED in the same transaction (ACCEPTED/COMPLETED/REJECTED are kept). **implementation** This also happens
   when the new run proposes nothing: its "nothing needed" answer replaces the stale proposals. SUPERSEDED cannot
   be accepted, modified or rejected (409); list views and the dashboard hide it unless `status=SUPERSEDED` is asked.
