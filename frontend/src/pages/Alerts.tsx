@@ -151,7 +151,7 @@ function RecommendationsTab({ lookups }: { lookups: Lookups }) {
                 <Td className="whitespace-nowrap">{fmtDate(r.order_by)}</Td>
                 <Td className="min-w-64 max-w-sm text-xs text-slate-600">
                   {r.reason}
-                  {r.original_values && <div className="mt-1 text-violet-700">Modified from: {Object.entries(r.original_values).map(([k, v]) => `${label(k)} ${String(v)}`).join(", ")}</div>}
+                  {r.original_values && <ModifiedFrom rec={r} lookups={lookups} />}
                   {r.decision_note && <div className="mt-1 italic">Note: {r.decision_note}</div>}
                 </Td>
                 <Td>
@@ -282,4 +282,23 @@ function ModifyForm({ rec, lookups, onCancel, onDone }: {
       <Field label="Why the change (optional)"><Input value={v.decision_note} onChange={s("decision_note")} /></Field>
     </ActionForm>
   );
+}
+
+/** Lists only the fields the user changed, with names instead of ids. */
+function ModifiedFrom({ rec, lookups }: { rec: Recommendation; lookups: Lookups }) {
+  const location = (id: unknown) => lookups.locations.find((l) => l.id === id)?.name ?? "—";
+  const supplier = (id: unknown) => lookups.suppliers.find((x) => x.id === id)?.name ?? "—";
+  const fields: { key: keyof Recommendation; name: string; show: (v: unknown) => string }[] = [
+    { key: "suggested_quantity", name: "quantity", show: (v) => `${fmtNum(Number(v))} ${rec.unit}` },
+    { key: "supplier_id", name: "supplier", show: supplier },
+    { key: "source_location_id", name: "from", show: location },
+    { key: "destination_location_id", name: "destination", show: location },
+    { key: "order_by", name: "order by", show: (v) => fmtDate(v as string | null) },
+  ];
+  const original = rec.original_values ?? {};
+  const changes = fields
+    .filter((f) => f.key in original && (original[f.key] ?? null) !== (rec[f.key] ?? null))
+    .map((f) => `${f.name} ${f.show(original[f.key])}`);
+  if (changes.length === 0) return null;
+  return <div className="mt-1 text-violet-700">Changed from: {changes.join(", ")}</div>;
 }

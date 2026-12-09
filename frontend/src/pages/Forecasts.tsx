@@ -104,7 +104,7 @@ export default function ForecastsPage() {
                   </ResponsiveContainer>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  {fmtNum(historyTotal)} {unit} over {data.history.length} days (from real consumption records; transfers are not consumption).
+                  {fmtNum(historyTotal)} {unit} over {data.history.length} {data.history.length === 1 ? "day" : "days"} (from real consumption records; transfers are not consumption).
                 </p>
               </>
             )}

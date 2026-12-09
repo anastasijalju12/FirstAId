@@ -125,3 +125,13 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 
 - **implementation** Docker cannot run on the development machine yet (CPU virtualization disabled in BIOS), so
   PostgreSQL 16 is installed locally and `docker-compose.yml` is untested until that is fixed.
+
+## Testing
+
+- **implementation** The section 13 acceptance scenario is an automated API test (`tests/test_acceptance.py`) for a
+  medicine (modify, then accept) and for equipment (reject, regenerate, then accept). It uses the real mock ML client,
+  wrapped to record what the backend sends. The organization is the only data created directly in the database,
+  because the spec has no API for organizations (they are seed master data); everything else goes through HTTP.
+- **implementation** Frontend–backend integration is checked by `tests/test_frontend_contract.py`: every `api.*` call
+  in `frontend/src` must match a route and method in the backend's OpenAPI schema. The full scenario was also walked
+  through by hand in the browser (see the Phase 7 and 8 reports).
