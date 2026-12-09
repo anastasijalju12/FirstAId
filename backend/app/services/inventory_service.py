@@ -452,6 +452,37 @@ def _balance_query(
     return q
 
 
+def _fefo_next_balance_ids(db: Session, rows: list[InventoryBalance], today: date) -> set[int]:
+    """Balance ids of the batch that FEFO consumption would take first, per (location, resource),
+    for pairs that hold at least two usable batches. Same ordering as `_allocate`."""
+    pairs = {(b.location_id, b.resource_id) for b in rows if b.batch_id is not None}
+    if not pairs:
+        return set()
+    candidates = db.execute(
+        select(InventoryBalance.id, InventoryBalance.location_id, InventoryBalance.resource_id)
+        .join(Batch, InventoryBalance.batch_id == Batch.id)
+        .where(
+            InventoryBalance.resource_id.in_({r for _, r in pairs}),
+            InventoryBalance.location_id.in_({loc for loc, _ in pairs}),
+            InventoryBalance.quantity > InventoryBalance.reserved_quantity,
+            or_(Batch.expiry_date.is_(None), Batch.expiry_date >= today),
+        )
+        .order_by(Batch.expiry_date.asc().nulls_last(), InventoryBalance.id)
+    ).all()
+    first: dict[tuple[int, int], int] = {}
+    counts: dict[tuple[int, int], int] = {}
+    for balance_id, loc, res in candidates:
+        key = (loc, res)
+        first.setdefault(key, balance_id)
+        counts[key] = counts.get(key, 0) + 1
+    return {bid for key, bid in first.items() if counts[key] >= 2 and key in pairs}
+
+
+def _with_fefo_flags(db: Session, rows: list[InventoryBalance], today: date) -> list[BalanceRead]:
+    use_first = _fefo_next_balance_ids(db, rows, today)
+    return [BalanceRead.from_model(b, today).model_copy(update={"use_first": b.id in use_first}) for b in rows]
+
+
 def list_balances(db: Session, *, limit: int = 100, offset: int = 0, **filters) -> tuple[list[BalanceRead], int]:
     q = _balance_query(**filters)
     total = db.scalar(select(func.count()).select_from(q.with_only_columns(InventoryBalance.id).subquery()))
@@ -460,15 +491,14 @@ def list_balances(db: Session, *, limit: int = 100, offset: int = 0, **filters) 
         .limit(limit)
         .offset(offset)
     ).all()
-    today = date.today()
-    return [BalanceRead.from_model(b, today) for b in rows], total or 0
+    return _with_fefo_flags(db, list(rows), date.today()), total or 0
 
 
 def resource_stock(db: Session, resource_id: int, location_id: int | None = None) -> ResourceStock:
     resource = get_resource(db, resource_id)
     q = _balance_query(resource_id=resource_id, location_id=location_id)
     rows = db.scalars(q.order_by(InventoryBalance.location_id, Batch.expiry_date.asc().nulls_last())).all()
-    balances = [BalanceRead.from_model(b) for b in rows]
+    balances = _with_fefo_flags(db, list(rows), date.today())
     return ResourceStock(
         resource_id=resource.id,
         resource_name=resource.name,

@@ -142,3 +142,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   one per resource+location). Active resources with no stock are listed with zeros, so "how much do we have" also
   shows what is missing. `usable_available` excludes expired batches; `nearest_expiry` ignores expired batches.
   The Inventory page opens on "Totals by resource"; a row expands to per-location subtotals and links to the batch view.
+- **implementation** FEFO reminder: the backend sets `use_first` on a balance row when it is the batch automatic
+  consumption would take next at that location (same order as allocation: earliest expiry, expired excluded), and
+  only when the location holds two or more usable batches (a single batch needs no hint). The batch view shows a
+  "Use first" badge with a legend; consumption and transfer forms show a non-blocking warning when a later-expiring
+  batch is chosen by hand. Adjustments get no warning (they correct a specific batch on purpose).

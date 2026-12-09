@@ -26,6 +26,11 @@ class BalanceRead(BaseModel):
     available_quantity: int
     is_expired: bool
     updated_at: datetime
+    use_first: bool = Field(
+        default=False,
+        description="FEFO: this is the batch automatic consumption takes next at this location "
+                    "(set only when the location holds 2+ usable batches of the resource).",
+    )
 
     @classmethod
     def from_model(cls, b: InventoryBalance, today: date | None = None) -> "BalanceRead":

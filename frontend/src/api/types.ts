@@ -61,6 +61,7 @@ export interface Balance {
   available_quantity: number;
   is_expired: boolean;
   updated_at: string;
+  use_first: boolean;
 }
 export interface ExpiringItem extends Balance {
   days_to_expiry: number;

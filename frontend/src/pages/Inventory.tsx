@@ -193,12 +193,19 @@ function BatchTable({ f, version }: { f: Record<string, string>; version: number
               <Td>{b.location_name}</Td>
               <Td>{fmtNum(b.quantity)} <span className="text-xs text-slate-500">{b.unit}</span></Td>
               <Td>{fmtNum(b.available_quantity)}{b.reserved_quantity > 0 && <div className="text-xs text-slate-500">{b.reserved_quantity} reserved</div>}</Td>
-              <Td>{b.batch_number ?? <span className="text-slate-400">no batch</span>}</Td>
+              <Td className="whitespace-nowrap">
+                {b.batch_number ?? <span className="text-slate-400">no batch</span>}
+                {b.use_first && <div><Badge color="green" title="Earliest expiry at this location: automatic consumption takes this batch first">↓ Use first</Badge></div>}
+              </Td>
               <Td>{fmtDate(b.expiry_date)} {b.is_expired && <Badge color="red">Expired</Badge>}</Td>
             </tr>
           ))}
         </Table>
       )}
+      <p className="mt-2 text-xs text-slate-500">
+        <Badge color="green">↓ Use first</Badge> marks the batch that expires first at a location (first expiry, first out).
+        Recording consumption or a transfer without choosing a batch takes it automatically; expired batches are never used.
+      </p>
     </>
   );
 }
@@ -276,18 +283,30 @@ function usesBatches(resources: Resource[], id: string): boolean {
   return (r?.category as Category | undefined) === "MEDICINE";
 }
 
-function BatchSelect({ resourceId, locationId, value, onChange }: {
-  resourceId: string; locationId: string; value: string; onChange: (v: string) => void;
+function BatchSelect({ resourceId, locationId, value, onChange, warnFefo = false }: {
+  resourceId: string; locationId: string; value: string; onChange: (v: string) => void; warnFefo?: boolean;
 }) {
   const { data } = useLoad(
     () => (resourceId && locationId ? api.get<Balance[]>("/inventory", { resource_id: resourceId, location_id: locationId }) : Promise.resolve([])),
     [resourceId, locationId],
   );
+  const batches = (data ?? []).filter((b) => b.batch_id);
+  const fefo = batches.find((b) => b.use_first);
+  const chosen = batches.find((b) => String(b.batch_id) === value);
+  const skipsEarlier = warnFefo && fefo && chosen && chosen.batch_id !== fefo.batch_id && !chosen.is_expired;
   return (
-    <Select value={value} onChange={onChange} placeholder="Automatic (first expiry, first out)"
-      options={(data ?? []).filter((b) => b.batch_id).map((b) => ({
-        value: b.batch_id!, label: `${b.batch_number} – exp. ${fmtDate(b.expiry_date)} – ${b.available_quantity} available${b.is_expired ? " (EXPIRED)" : ""}`,
-      }))} />
+    <>
+      <Select value={value} onChange={onChange} placeholder="Automatic (first expiry, first out)"
+        options={batches.map((b) => ({
+          value: b.batch_id!,
+          label: `${b.batch_number} – exp. ${fmtDate(b.expiry_date)} – ${b.available_quantity} available${b.is_expired ? " (EXPIRED)" : ""}${b.use_first ? " – use first" : ""}`,
+        }))} />
+      {skipsEarlier && (
+        <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800" role="status">
+          Batch {fefo.batch_number} expires earlier ({fmtDate(fefo.expiry_date)}). Using it first avoids waste; you can still continue with {chosen.batch_number}.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -343,7 +362,7 @@ function ConsumptionForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: Op
         <Field label="Date"><Input type="date" max={today()} value={v.consumption_date ?? ""} onChange={s("consumption_date")} /></Field>
       </div>
       {usesBatches(lookups.resources, v.resource_id ?? "") && (
-        <Field label="Batch"><BatchSelect resourceId={v.resource_id ?? ""} locationId={v.location_id ?? ""} value={v.batch_id ?? ""} onChange={s("batch_id")} /></Field>
+        <Field label="Batch"><BatchSelect warnFefo resourceId={v.resource_id ?? ""} locationId={v.location_id ?? ""} value={v.batch_id ?? ""} onChange={s("batch_id")} /></Field>
       )}
       <Field label="Note"><Input value={v.note ?? ""} onChange={s("note")} /></Field>
     </ActionForm>
@@ -373,7 +392,7 @@ export function TransferForm({ lookups, onDone, initial }: {
       </div>
       <Field label="Quantity"><Input required type="number" min={1} value={v.quantity ?? ""} onChange={s("quantity")} /></Field>
       {usesBatches(lookups.resources, v.resource_id ?? "") && (
-        <Field label="Batch"><BatchSelect resourceId={v.resource_id ?? ""} locationId={v.from_location_id ?? ""} value={v.batch_id ?? ""} onChange={s("batch_id")} /></Field>
+        <Field label="Batch"><BatchSelect warnFefo resourceId={v.resource_id ?? ""} locationId={v.from_location_id ?? ""} value={v.batch_id ?? ""} onChange={s("batch_id")} /></Field>
       )}
       <Field label="Note"><Input value={v.note ?? ""} onChange={s("note")} /></Field>
     </ActionForm>

@@ -319,3 +319,27 @@ def test_stock_summary_totals_per_resource(client, world, db):
     later = inventory_service.stock_summary(db, resource_id=med["id"], today=TODAY + timedelta(days=11))[0]
     assert (later.expired_quantity, later.usable_available) == (130, 50)
     assert later.nearest_expiry == TODAY + timedelta(days=200)
+
+
+def test_use_first_marks_the_batch_fefo_takes_next(client, world):
+    med = create_medicine(client)
+    eq = create_equipment(client)
+    receive(client, med["id"], world["central"], 10, batch="LATE", expiry_days=300)
+    receive(client, med["id"], world["central"], 10, batch="SOON", expiry_days=20)
+    receive(client, med["id"], world["ward"], 5, batch="ONLY", expiry_days=50)
+    receive(client, eq["id"], world["central"], 3)
+
+    rows = client.get("/api/v1/inventory", params={"limit": 500}).json()
+    flags = {(r["location_id"], r["batch_number"] or "eq"): r["use_first"] for r in rows}
+    # Two usable batches at central: the earlier expiry is marked; a single batch needs no hint.
+    assert flags == {(world["central"], "LATE"): False, (world["central"], "SOON"): True,
+                     (world["ward"], "ONLY"): False, (world["central"], "eq"): False}
+
+    # The flag matches what automatic consumption actually takes.
+    r = client.post("/api/v1/inventory/consumption", json={"resource_id": med["id"], "location_id": world["central"], "quantity": 1})
+    assert r.json()["movements"][0]["batch_number"] == "SOON"
+
+    # Once SOON is used up, LATE is the only batch left, so nothing is marked.
+    client.post("/api/v1/inventory/consumption", json={"resource_id": med["id"], "location_id": world["central"], "quantity": 9})
+    rows = client.get("/api/v1/inventory", params={"resource_id": med["id"], "location_id": world["central"]}).json()
+    assert [(r["batch_number"], r["use_first"]) for r in rows] == [("LATE", False)]
