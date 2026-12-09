@@ -4,6 +4,7 @@ PostgreSQL is required (row locks, NULLS NOT DISTINCT, triggers), so there is no
 """
 
 import os
+import secrets
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,8 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_ENV"] = "test"
 os.environ["ML_CLIENT"] = "mock"
 os.environ["DAILY_REFRESH_ENABLED"] = "false"  # tests drive the daily job directly
+os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
+os.environ["COOKIE_SECURE"] = "false"  # the test client talks plain http
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -63,12 +66,79 @@ def db():
         session.close()
 
 
+# Random per test session: no fixed credentials anywhere.
+TEST_PASSWORD = secrets.token_urlsafe(16)
+ADMIN_EMAIL = "admin@test.example"
+
+
+@pytest.fixture(scope="session")
+def _password_hash():
+    from app.core.security import hash_password
+
+    return hash_password(TEST_PASSWORD)
+
+
 @pytest.fixture
-def client():
+def make_user(_password_hash):
+    """Insert a user directly (fast: the password hash is computed once per session)."""
+    from app.models import User
+    from app.models.enums import UserRole
+
+    def make(email: str, role: str = "ADMIN", location_id: int | None = None, full_name: str | None = None):
+        with get_sessionmaker()() as s:
+            u = User(email=email.lower(), full_name=full_name or email.split("@")[0], role=UserRole(role),
+                     location_id=location_id, password_hash=_password_hash)
+            s.add(u)
+            s.commit()
+            return {"id": u.id, "email": u.email, "role": role, "location_id": location_id}
+
+    return make
+
+
+def _login(c: TestClient, email: str, password: str = TEST_PASSWORD) -> TestClient:
+    r = c.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return c
+
+
+@pytest.fixture
+def anon_client():
     from app.main import app
 
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def login_as():
+    """login_as(email) -> a new TestClient with that user's session cookie."""
+    from app.main import app
+
+    clients = []
+
+    def make(email: str, password: str = TEST_PASSWORD) -> TestClient:
+        c = TestClient(app)
+        c.__enter__()
+        clients.append(c)
+        return _login(c, email, password)
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
+@pytest.fixture
+def admin(make_user):
+    return make_user(ADMIN_EMAIL, "ADMIN", full_name="Test Admin")
+
+
+@pytest.fixture
+def client(admin):
+    """The default test client: logged in as an admin."""
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield _login(c, admin["email"])
 
 
 @pytest.fixture

@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.context import acting_user_id
 from app.core.database import Base, utcnow
 from app.models.enums import MovementType, db_enum
 
@@ -48,6 +49,8 @@ class StockMovement(Base):
     document_number: Mapped[str | None] = mapped_column(String(64))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=acting_user_id)
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_user_id], lazy="joined")  # noqa: F821
 
     resource: Mapped["Resource"] = relationship(lazy="joined")  # noqa: F821
     location: Mapped["Location"] = relationship(lazy="joined")  # noqa: F821

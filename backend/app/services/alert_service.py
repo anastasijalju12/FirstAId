@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.context import acting_user_id
 from app.core.database import utcnow
 from app.core.errors import ConflictError, NotFoundError
 from app.models import Alert, Batch, ExpectedDelivery, InventoryBalance, Location, Recommendation, Resource
@@ -78,6 +79,7 @@ def update_status(db: Session, alert_id: int, data: AlertUpdate) -> AlertRead:
         if data.status not in allowed[alert.status]:
             raise ConflictError(f"Cannot change alert status {alert.status.value} -> {data.status.value}")
         alert.status = data.status
+        alert.status_changed_by_user_id = acting_user_id()
         if data.status == AlertStatus.RESOLVED:
             alert.resolved_at = utcnow()
     db.commit()

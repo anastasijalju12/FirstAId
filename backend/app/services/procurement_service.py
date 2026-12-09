@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.context import acting_user_id
 from app.core.database import utcnow
 from app.core.errors import BusinessValidationError, ConflictError, NotFoundError
 from app.models import (
@@ -444,6 +445,7 @@ def receive_delivery(
     delivery.status = DeliveryStatus.RECEIVED
     delivery.received_quantity = quantity
     delivery.actual_received_at = occurred_at or utcnow()
+    delivery.received_by_user_id = acting_user_id()
     db.flush()
     if delivery.purchase_order_item_id is not None:
         _refresh_po_status(db, delivery.purchase_order_item.purchase_order_id)

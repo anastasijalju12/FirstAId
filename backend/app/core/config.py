@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +32,16 @@ class Settings(BaseSettings):
     daily_refresh_time: str = Field(default="06:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     app_timezone: str = "Europe/Belgrade"
 
+    # Login sessions: a signed JWT in an httpOnly, SameSite=Strict cookie.
+    jwt_secret: SecretStr | None = Field(
+        default=None, description="Long random string. Required in production; in development a random one is made "
+        "at startup (logins then do not survive a restart).",
+    )
+    session_hours: int = Field(default=8, ge=1, le=72)
+    cookie_secure: bool = Field(default=False, description="true when the app is served over HTTPS")
+    # Failed logins: after this many in a row for one email, each further attempt must wait (doubling, max 15 min).
+    login_free_attempts: int = 5
+
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     @property
@@ -53,6 +63,8 @@ class Settings(BaseSettings):
             raise ValueError(f"APP_TIMEZONE '{self.app_timezone}' is not a known time zone") from exc
         if self.ml_client == "http" and not self.ml_service_url:
             raise ValueError("ML_SERVICE_URL must be set when ML_CLIENT=http")
+        if self.app_env == "production" and (self.jwt_secret is None or len(self.jwt_secret.get_secret_value()) < 32):
+            raise ValueError("JWT_SECRET (at least 32 characters) must be set when APP_ENV=production")
         if self.app_env == "production" and self.ml_client == "mock" and not self.allow_mock_ml_in_production:
             raise ValueError("ML_CLIENT=mock is not allowed when APP_ENV=production")
         return self

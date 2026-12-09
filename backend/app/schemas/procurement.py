@@ -53,6 +53,7 @@ class DeliveryRead(BaseModel):
     status: DeliveryStatus
     is_overdue: bool
     note: str | None
+    received_by_name: str | None = None
 
     @classmethod
     def from_model(cls, d: ExpectedDelivery, today: date | None = None) -> "DeliveryRead":
@@ -73,6 +74,7 @@ class DeliveryRead(BaseModel):
             ordered_at=d.ordered_at,
             expected_date=d.expected_date,
             actual_received_at=d.actual_received_at,
+            received_by_name=d.received_by.full_name if d.received_by else None,
             status=d.status,
             is_overdue=d.status
             in (DeliveryStatus.PENDING, DeliveryStatus.IN_TRANSIT, DeliveryStatus.DELAYED)
@@ -119,6 +121,7 @@ class PurchaseOrderRead(BaseModel):
     note: str | None
     total_cost: float | None
     created_at: datetime
+    created_by_name: str | None = None
     updated_at: datetime
     items: list[PurchaseOrderItemRead]
 
@@ -148,6 +151,7 @@ class PurchaseOrderRead(BaseModel):
             recommendation_id=po.recommendation_id,
             note=po.note,
             total_cost=total,
+            created_by_name=po.created_by.full_name if po.created_by else None,
             created_at=po.created_at,
             updated_at=po.updated_at,
             items=items,

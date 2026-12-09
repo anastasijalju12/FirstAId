@@ -354,6 +354,9 @@ def run(reset_first: bool) -> None:
               "Ledger check: every balance equals the sum of its movements.")
     finally:
         db.close()
+    from app.cli import create_demo_users
+
+    create_demo_users()  # only when SEED_DEMO_*_PASSWORD are set; otherwise prints how to create users
 
 
 if __name__ == "__main__":

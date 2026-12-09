@@ -39,6 +39,8 @@ class Recommendation(Base):
     # Values originally proposed by the ML component, kept when a user modifies the recommendation.
     original_values: Mapped[dict | None] = mapped_column(JSONB)
     decision_note: Mapped[str | None] = mapped_column(Text)
+    decided_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # last modify/accept/reject
+    decided_by: Mapped["User | None"] = relationship(foreign_keys=[decided_by_user_id], lazy="joined")  # noqa: F821
     model_name: Mapped[str] = mapped_column(String(100))
     model_version: Mapped[str] = mapped_column(String(50))
     is_simulated: Mapped[bool]

@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.core.database import get_engine
-from app.core.errors import DomainError, InsufficientStockError
+from app.core.errors import DomainError, InsufficientStockError, TooManyAttemptsError
 
 
 log = logging.getLogger(__name__)
@@ -59,7 +59,8 @@ def create_app() -> FastAPI:
         body = {"detail": exc.detail, "error": type(exc).__name__}
         if isinstance(exc, InsufficientStockError):
             body["available"] = exc.available
-        return JSONResponse(status_code=exc.status_code, content=body)
+        headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyAttemptsError) else None
+        return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
 
     @app.get("/health", tags=["health"])
     def health():

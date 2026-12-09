@@ -139,3 +139,8 @@ class JobStatus(StrEnum):
     SUCCEEDED = "SUCCEEDED"  # every pair processed
     PARTIAL = "PARTIAL"  # finished, but some pairs failed (see summary)
     FAILED = "FAILED"  # the job itself failed (e.g. database unavailable); the daily run is retried
+
+
+class UserRole(StrEnum):
+    ADMIN = "ADMIN"
+    LOCAL_USER = "LOCAL_USER"

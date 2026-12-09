@@ -45,6 +45,7 @@ class AlertRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
+    status_changed_by_name: str | None = None  # who last acknowledged/resolved it (None: the rules or nobody)
     suggested_actions: list[RecommendationBrief] = Field(
         default_factory=list,
         description="Open recommendations (pending, modified or accepted) for this resource at this location.",
@@ -68,6 +69,7 @@ class AlertRead(BaseModel):
             created_at=a.created_at,
             updated_at=a.updated_at,
             resolved_at=a.resolved_at,
+            status_changed_by_name=a.status_changed_by.full_name if a.status_changed_by else None,
         )
 
 

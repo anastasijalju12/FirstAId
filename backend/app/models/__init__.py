@@ -15,6 +15,7 @@ from app.models.recommendation import Recommendation
 from app.models.resource import Resource
 from app.models.stock_movement import StockMovement
 from app.models.supplier import Supplier, SupplierOffer
+from app.models.user import LoginAttempt, User
 
 __all__ = [
     "Alert",
@@ -25,6 +26,7 @@ __all__ = [
     "InventoryBalance",
     "JobRun",
     "Location",
+    "LoginAttempt",
     "MedicalEquipment",
     "Medicine",
     "Organization",
@@ -35,4 +37,5 @@ __all__ = [
     "StockMovement",
     "Supplier",
     "SupplierOffer",
+    "User",
 ]

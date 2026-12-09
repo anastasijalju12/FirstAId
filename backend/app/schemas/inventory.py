@@ -108,6 +108,7 @@ class MovementRead(BaseModel):
     document_number: str | None
     note: str | None
     created_at: datetime
+    created_by_name: str | None = None  # None: recorded by the system, the seed or before logins existed
 
     @classmethod
     def from_model(cls, m: StockMovement) -> "MovementRead":
@@ -127,6 +128,7 @@ class MovementRead(BaseModel):
             document_number=m.document_number,
             note=m.note,
             created_at=m.created_at,
+            created_by_name=m.created_by.full_name if m.created_by else None,
         )
 
 

@@ -37,6 +37,7 @@ class RecommendationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     purchase_order_id: int | None = None
+    decided_by_name: str | None = None  # who last modified, accepted or rejected it
     related_alerts: list[AlertBrief] = Field(
         default_factory=list, description="Unresolved alerts for this resource at the destination location."
     )
@@ -76,6 +77,7 @@ class RecommendationRead(BaseModel):
             created_at=r.created_at,
             updated_at=r.updated_at,
             purchase_order_id=purchase_order_id,
+            decided_by_name=r.decided_by.full_name if r.decided_by else None,
         )
 
 

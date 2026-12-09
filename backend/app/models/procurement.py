@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.context import acting_user_id
 from app.core.database import Base, utcnow
 from app.models.enums import DeliveryStatus, PurchaseOrderStatus, db_enum
 
@@ -19,6 +20,8 @@ class PurchaseOrder(Base):
     recommendation_id: Mapped[int | None] = mapped_column(ForeignKey("recommendations.id"), unique=True)
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=acting_user_id)
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_user_id], lazy="joined")  # noqa: F821
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
     supplier: Mapped["Supplier"] = relationship(lazy="joined")  # noqa: F821
@@ -62,6 +65,8 @@ class ExpectedDelivery(Base):
     ordered_at: Mapped[datetime] = mapped_column(default=utcnow)
     expected_date: Mapped[date] = mapped_column(index=True)
     actual_received_at: Mapped[datetime | None]
+    received_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    received_by: Mapped["User | None"] = relationship(foreign_keys=[received_by_user_id], lazy="joined")  # noqa: F821
     status: Mapped[DeliveryStatus] = mapped_column(
         db_enum(DeliveryStatus, "delivery_status"), default=DeliveryStatus.PENDING, index=True
     )

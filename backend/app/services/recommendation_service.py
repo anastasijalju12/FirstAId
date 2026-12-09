@@ -11,6 +11,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.context import acting_user_id
 from app.core.errors import BusinessValidationError, ConflictError, MLIntegrationError, NotFoundError
 from app.integrations.ml_client import MLClient
 from app.models import Batch, InventoryBalance, PurchaseOrder, Recommendation, Supplier
@@ -354,6 +355,7 @@ def modify(db: Session, rec_id: int, data: RecommendationUpdate) -> Recommendati
         if rec.original_values is None:
             rec.original_values = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in before.items()}
         rec.status = RecommendationStatus.MODIFIED
+        rec.decided_by_user_id = acting_user_id()
     if note is not None:
         rec.decision_note = note
     db.commit()
@@ -385,6 +387,7 @@ def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResu
     else:
         _validate_transfer(db, rec, check_stock=True)
     rec.status = RecommendationStatus.ACCEPTED
+    rec.decided_by_user_id = acting_user_id()
     if data.note:
         rec.decision_note = data.note
     # Undecided proposals for the same resource + destination from OTHER runs are alternatives to this one (e.g. an
@@ -414,6 +417,7 @@ def reject(db: Session, rec_id: int, data: RecommendationDecision) -> Recommenda
     rec = _lock(db, rec_id)
     _require_decidable(rec)
     rec.status = RecommendationStatus.REJECTED
+    rec.decided_by_user_id = acting_user_id()
     if data.note:
         rec.decision_note = data.note
     db.commit()

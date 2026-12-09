@@ -35,6 +35,10 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     resolved_at: Mapped[datetime | None]
+    status_changed_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # None = by the rules
+    status_changed_by: Mapped["User | None"] = relationship(  # noqa: F821
+        foreign_keys=[status_changed_by_user_id], lazy="joined"
+    )
 
     resource: Mapped["Resource | None"] = relationship(lazy="joined")  # noqa: F821
     location: Mapped["Location | None"] = relationship(lazy="joined")  # noqa: F821
