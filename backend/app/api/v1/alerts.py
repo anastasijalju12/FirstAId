@@ -38,7 +38,8 @@ def list_alerts(
 
 @router.patch("/{alert_id}", response_model=AlertRead)
 def update_alert(alert_id: int, data: AlertUpdate, db: DB):
-    """OPEN -> ACKNOWLEDGED -> RESOLVED (OPEN -> RESOLVED also allowed)."""
+    """OPEN -> ACKNOWLEDGED -> RESOLVED; OPEN -> RESOLVED and ACKNOWLEDGED -> OPEN (unacknowledge) also allowed.
+    RESOLVED is final."""
     return alert_service.update_status(db, alert_id, data)
 
 

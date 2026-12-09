@@ -311,6 +311,11 @@ function SuppliersTab({ lookups }: { lookups: Lookups }) {
   const resourceName = (id: number) => lookups.resources.find((r) => r.id === id)?.name ?? `#${id}`;
 
   return (
+    <div className="space-y-3">
+    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+      ⓘ Suppliers and offers are entered manually here; they are not fetched from any external source or supplier system.
+      Keep prices, lead times and availability up to date, because recommendations and purchase orders use the current offer.
+    </p>
     <div className="grid gap-4 xl:grid-cols-5">
       <Card className="xl:col-span-2" title="Suppliers" actions={<Button small onClick={() => setDialog("supplier")}>New supplier</Button>}>
         <Table head={["Name", "Contact", "Tax ID"]} empty={lookups.suppliers.length === 0}>
@@ -359,6 +364,7 @@ function SuppliersTab({ lookups }: { lookups: Lookups }) {
           <OfferForm lookups={lookups} onCancel={() => setDialog(null)} onDone={() => { setDialog(null); offers.reload(); }} />
         </Modal>
       )}
+    </div>
     </div>
   );
 }

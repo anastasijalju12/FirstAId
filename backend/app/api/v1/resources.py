@@ -45,3 +45,9 @@ def update_resource(resource_id: int, data: ResourceUpdate, db: DB):
 def deactivate_resource(resource_id: int, db: DB):
     """Soft delete: sets is_active=false. Stock and history are kept."""
     return resource_service.deactivate_resource(db, resource_id)
+
+
+@router.post("/{resource_id}/activate", response_model=ResourceRead)
+def activate_resource(resource_id: int, db: DB):
+    """Undo a deactivation: the resource is usable in forms and planning again."""
+    return resource_service.activate_resource(db, resource_id)

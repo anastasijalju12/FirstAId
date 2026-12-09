@@ -76,6 +76,14 @@ def deactivate_resource(db: Session, resource_id: int) -> Resource:
     return resource
 
 
+def activate_resource(db: Session, resource_id: int) -> Resource:
+    resource = get_resource(db, resource_id)
+    resource.is_active = True
+    db.commit()
+    db.refresh(resource)
+    return resource
+
+
 def list_resources(
     db: Session,
     *,

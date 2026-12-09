@@ -88,6 +88,7 @@ function AlertsTab({ lookups }: { lookups: Lookups }) {
               <Td className="whitespace-nowrap">
                 <div className="flex flex-col items-start gap-1">
                   {a.status === "OPEN" && <Button small variant="secondary" onClick={() => setStatus(a, "ACKNOWLEDGED")}>Acknowledge</Button>}
+                  {a.status === "ACKNOWLEDGED" && <Button small variant="secondary" onClick={() => setStatus(a, "OPEN")}>Unacknowledge</Button>}
                   {a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}
                 </div>
               </Td>

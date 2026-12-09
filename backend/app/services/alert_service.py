@@ -71,7 +71,7 @@ def update_status(db: Session, alert_id: int, data: AlertUpdate) -> AlertRead:
         raise NotFoundError(f"Alert {alert_id} not found")
     allowed = {
         AlertStatus.OPEN: {AlertStatus.ACKNOWLEDGED, AlertStatus.RESOLVED},
-        AlertStatus.ACKNOWLEDGED: {AlertStatus.RESOLVED},
+        AlertStatus.ACKNOWLEDGED: {AlertStatus.OPEN, AlertStatus.RESOLVED},  # back to OPEN = unacknowledge
         AlertStatus.RESOLVED: set(),
     }
     if data.status != alert.status:

@@ -147,3 +147,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   only when the location holds two or more usable batches (a single batch needs no hint). The batch view shows a
   "Use first" badge with a legend; consumption and transfer forms show a non-blocking warning when a later-expiring
   batch is chosen by hand. Adjustments get no warning (they correct a specific batch on purpose).
+- **implementation** Resources: `POST /resources/{id}/activate` undoes a deactivation (`DELETE` stays the soft
+  deactivate); the list shows Activate on inactive rows.
+- **implementation** Alerts: ACKNOWLEDGED -> OPEN is allowed ("Unacknowledge"); RESOLVED stays final.
+- **implementation** The Suppliers and offers tab states that suppliers and offers are entered by hand and not
+  fetched from external sources.

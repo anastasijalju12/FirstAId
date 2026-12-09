@@ -22,6 +22,9 @@ export default function ResourcesPage() {
     if (!confirm(`Deactivate ${r.name}? Stock and history are kept; it can no longer be received or ordered.`)) return;
     api.del(`/resources/${r.id}`).then(reload).catch((e: Error) => setError(e.message));
   };
+  const activate = (r: Resource) => {
+    api.post(`/resources/${r.id}/activate`).then(reload).catch((e: Error) => setError(e.message));
+  };
 
   return (
     <div className="space-y-4">
@@ -53,7 +56,9 @@ export default function ResourcesPage() {
                 <Td>{r.is_active ? <Badge color="green">Active</Badge> : <Badge>Inactive</Badge>}</Td>
                 <Td className="whitespace-nowrap text-right">
                   <Button small variant="ghost" onClick={() => setEditing(r)}>Edit</Button>
-                  {r.is_active && <Button small variant="danger" onClick={() => deactivate(r)}>Deactivate</Button>}
+                  {r.is_active
+                    ? <Button small variant="danger" onClick={() => deactivate(r)}>Deactivate</Button>
+                    : <Button small variant="secondary" onClick={() => activate(r)}>Activate</Button>}
                 </Td>
               </tr>
             ))}

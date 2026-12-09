@@ -258,10 +258,13 @@ def test_alert_status_transitions(client, world, setup):
     assert alert["severity"] == "CRITICAL" and alert["status"] == "OPEN"
     url = f"/api/v1/alerts/{alert['id']}"
     assert client.patch(url, json={"status": "ACKNOWLEDGED"}).json()["status"] == "ACKNOWLEDGED"
-    assert client.patch(url, json={"status": "OPEN"}).status_code == 409
+    # Unacknowledge: back to OPEN, then acknowledge again.
+    assert client.patch(url, json={"status": "OPEN"}).json()["status"] == "OPEN"
+    assert client.patch(url, json={"status": "ACKNOWLEDGED"}).json()["status"] == "ACKNOWLEDGED"
     r = client.patch(url, json={"status": "RESOLVED"})
     assert r.json()["status"] == "RESOLVED" and r.json()["resolved_at"]
     assert client.patch(url, json={"status": "ACKNOWLEDGED"}).status_code == 409
+    assert client.patch(url, json={"status": "OPEN"}).status_code == 409  # RESOLVED is final
     assert client.patch("/api/v1/alerts/999", json={"status": "RESOLVED"}).status_code == 404
 
 

@@ -76,3 +76,13 @@ def test_locations(client, world):
     assert client.post("/api/v1/locations", json={"organization_id": 999, "name": "Z",
                                                   "location_type": "WARD"}).status_code == 404
     assert client.get("/api/v1/locations/999").status_code == 404
+
+
+def test_activate_after_deactivate(client, world):
+    med = create_medicine(client)
+    assert client.delete(f"/api/v1/resources/{med['id']}").json()["is_active"] is False
+    assert client.get("/api/v1/resources", params={"is_active": True}).json() == []
+    r = client.post(f"/api/v1/resources/{med['id']}/activate")
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert [x["id"] for x in client.get("/api/v1/resources", params={"is_active": True}).json()] == [med["id"]]
+    assert client.post("/api/v1/resources/999/activate").status_code == 404
