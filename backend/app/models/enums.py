@@ -121,6 +121,7 @@ class RecommendationStatus(StrEnum):
     MODIFIED = "MODIFIED"
     REJECTED = "REJECTED"
     COMPLETED = "COMPLETED"
+    SUPERSEDED = "SUPERSEDED"  # replaced by a newer optimization run for the same resource + destination
 
 
 class ForecastFrequency(StrEnum):

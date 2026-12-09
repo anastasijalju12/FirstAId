@@ -108,8 +108,11 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   values in `original_values`. Accept/modify validate: resource active, supplier active and has a current offer,
   quantity ≥ minimum order quantity and ≤ supplier's stated available quantity, locations exist, belong to the same
   organization and differ; accepting a TRANSFER also checks that the source has enough usable stock.
-- **implementation** Older PENDING recommendations are not changed when a new optimization runs for the same
-  resource/location (open question: auto-supersede them?).
+- **agreed** Recommendation status `SUPERSEDED` (added by migration `a7b7d01c226a`). When an optimization run for a
+  resource + destination location succeeds, that pair's older PENDING and MODIFIED recommendations become
+  SUPERSEDED in the same transaction (ACCEPTED/COMPLETED/REJECTED are kept). **implementation** This also happens
+  when the new run proposes nothing: its "nothing needed" answer replaces the stale proposals. SUPERSEDED cannot
+  be accepted, modified or rejected (409); list views and the dashboard hide it unless `status=SUPERSEDED` is asked.
 
 ## Seed data
 

@@ -184,7 +184,7 @@ def _rule_conditions(db: Session, today: date) -> dict[str, dict]:
             )
             .label("rn"),
         )
-        .where(Recommendation.safety_stock.is_not(None), Recommendation.status != RecommendationStatus.REJECTED)
+        .where(Recommendation.safety_stock.is_not(None), Recommendation.status.not_in((RecommendationStatus.REJECTED, RecommendationStatus.SUPERSEDED)))
         .subquery()
     )
     for resource_id, location_id, safety in db.execute(

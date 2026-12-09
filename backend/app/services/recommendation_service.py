@@ -77,6 +77,8 @@ def list_recommendations(
     q = select(Recommendation)
     if status is not None:
         q = q.where(Recommendation.status == status)
+    else:  # superseded proposals are hidden unless asked for explicitly
+        q = q.where(Recommendation.status != RecommendationStatus.SUPERSEDED)
     if open_only:
         q = q.where(Recommendation.status.in_(DECIDABLE))
     if recommendation_type is not None:
@@ -211,6 +213,19 @@ async def optimize(db: Session, ml: MLClient, req: OptimizeRequest, *, as_of: da
     _validate_optimization(db, request, response)
 
     is_simulated = response.model.is_simulated or ml.is_simulated or run.is_simulated
+    # A successful run replaces the still-undecided proposals of earlier runs for this resource + destination.
+    superseded = db.scalars(
+        select(Recommendation)
+        .where(
+            Recommendation.resource_id == req.resource_id,
+            Recommendation.destination_location_id == req.location_id,
+            Recommendation.status.in_(DECIDABLE),
+        )
+        .with_for_update(of=Recommendation)
+    ).all()
+    for old in superseded:
+        old.status = RecommendationStatus.SUPERSEDED
+        old.decision_note = f"Superseded by optimization run {request.request_id}"
     recs = []
     for p in response.recommendations:
         rec = Recommendation(
@@ -262,7 +277,10 @@ def _lock(db: Session, rec_id: int) -> Recommendation:
 
 def _require_decidable(rec: Recommendation) -> None:
     if rec.status not in DECIDABLE:
-        raise ConflictError(f"Recommendation {rec.id} is {rec.status.value}; only PENDING or MODIFIED can be changed")
+        raise ConflictError(
+            f"Recommendation {rec.id} is {rec.status.value}; only PENDING or MODIFIED recommendations can be "
+            "accepted, modified or rejected"
+        )
 
 
 def _validate_purchase(db: Session, rec: Recommendation):
