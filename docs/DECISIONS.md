@@ -194,3 +194,51 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   undecided proposals of other runs for the same pair as `alternatives` (UI: "Newer proposal: #N" / "Edited earlier
   proposal: #M"). Accepting one supersedes the undecided proposals of OTHER runs for that pair in the same transaction;
   proposals of the same run (e.g. a transfer plus a purchase for the rest) complement each other and stay.
+
+## Round 2 (part B: users, sign-in, local users, order requests, notifications, concurrent use)
+
+- **decision (user)** Two roles. ADMIN sees and does everything as before. LOCAL_USER works at exactly one location
+  and must not do transfers or see stock at other locations: "deeper insight" (org totals, stock value, forecasts,
+  recommendations, suppliers, offers, prices, purchase orders, users, refresh-all, catalog edits) is admin-only.
+- **implementation** `users` table: email unique and stored lowercase (CHECK), Argon2 hash (pwdlib), role, location
+  (required exactly for LOCAL_USER, CHECK), is_active, session_version, last_login_at, version. No self-registration:
+  the first admin comes from `python -m app.cli create-admin` (password prompted, never stored in code); demo users
+  only when `SEED_DEMO_*_PASSWORD` are set in `.env`. An admin cannot deactivate or demote themselves, and the last
+  active admin cannot be removed (checked under a lock on the admin rows).
+- **implementation** Session = signed JWT (HS256, `JWT_SECRET`) in an httpOnly, SameSite=Strict cookie, 8 h. The
+  token carries the user's `session_version`; a password reset, deactivation or role/location change bumps it, so
+  older cookies stop working immediately. Failed logins are counted per email in the database (also for unknown
+  emails, with a dummy hash check so timing does not reveal which emails exist); after 5 failures each further
+  attempt waits 2^n s (max 15 min, HTTP 429 + Retry-After). Every endpoint except `/health`, `/auth/login` and
+  `/auth/logout` requires a session; a test enumerates all routes from the OpenAPI document to prove it.
+- **implementation** Who did what: the acting user is put in a context variable by the auth dependency; stock
+  movements and purchase orders take it as a column default, and services set it on recommendation decisions, alert
+  status changes and delivery receipts. The API returns the names (`created_by_name`, ...).
+- **implementation** Local-user scope is enforced in the backend, per router: list endpoints are forced to the
+  user's location; a request for another location's data answers 404 exactly as for a missing one (no hint that it
+  exists); admin-only actions answer 403. Prices (`unit_cost`) are blanked for local users, and a unit cost they send
+  on a delivery receipt is ignored. A local user may record consumption and adjustments at their location, receive
+  deliveries addressed to it, acknowledge/unacknowledge (not resolve) its alerts and create/cancel order requests.
+  Their dashboard is `GET /dashboard/location` (stock counts, alerts, deliveries, expiring batches, recent changes;
+  no values or recommendations). An authorization-matrix test sends every admin-only route as a local user.
+- **implementation** Order requests (`purchase_requests`): SUBMITTED → APPROVED | REJECTED | CANCELLED. A local user
+  sees the requests of their location (not only their own, so colleagues do not send duplicates); only the requester
+  can cancel, and only while SUBMITTED. Approval (admin) requires a supplier with a current offer, may change the
+  quantity and expected date, and creates the purchase order and expected delivery to the requesting location in the
+  same transaction as the status change; as with accepting a recommendation, it means the order was actually placed.
+  Rejection needs a reason. The request row is locked (`SELECT ... FOR UPDATE`) and status + version are checked
+  under the lock, so two admins approving at once produce exactly one order (tested with two concurrent threads).
+- **implementation** Notifications are rows per recipient, written in the same transaction as the event: a new alert
+  → admins + users of that location (this also covers delayed deliveries, which raise SUPPLIER_DELAY); a new order
+  request → admins; approved/rejected → the requester; a refresh-all run (manual or daily) that created
+  recommendations → admins, one per run. The person who caused an event is not notified about it. The UI polls the
+  unread count every 30 s (no websockets: enough for this scale and works behind any proxy).
+- **implementation** Optimistic locking: `version` (SQLAlchemy `version_id_col`) on resources, suppliers, supplier
+  offers, recommendations, alerts, users and order requests. Read responses include it; update requests may send it
+  and a different value gives 409 "changed by someone else". Independently of what the client sends, the version
+  column makes the database UPDATE conditional, so two transactions can never silently overwrite each other (the
+  loser gets 409). The frontend always sends the version it displayed.
+- **note** Concurrent use over a network: all stock changes already lock the affected balance rows and write the
+  balance and the movement in one transaction (tested with parallel updates), the daily job is guarded by an advisory
+  lock, and the points above cover edits and approvals. Several people can therefore work against one PostgreSQL
+  server at the same time. For use outside a trusted network, put the app behind HTTPS and set `COOKIE_SECURE=true`.

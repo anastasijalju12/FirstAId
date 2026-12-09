@@ -37,11 +37,21 @@ CREATE DATABASE firstaid_test OWNER firstaid;
 cd backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-copy .env.example .env      # then set the password in DATABASE_URL and TEST_DATABASE_URL
+copy .env.example .env      # then set the password in DATABASE_URL and TEST_DATABASE_URL, and JWT_SECRET
 .venv\Scripts\python -m alembic upgrade head
 .venv\Scripts\python -m app.seed --reset      # synthetic demo data (120 days of history)
+.venv\Scripts\python -m app.cli create-admin  # first administrator; asks for the password
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
+
+### Users and sign-in
+
+Everyone signs in; there is no self-registration. Administrators create other users on the **Users** page.
+
+- **Administrator**: everything (all locations, planning, suppliers and prices, purchase orders, order request approval, users).
+- **Local user**: one location only. Sees its stock, history, alerts, deliveries and order requests; records consumption and adjustments, receives deliveries, acknowledges alerts and sends order requests to the administrators. No transfers, prices, forecasts, recommendations or other locations.
+
+Other commands: `python -m app.cli list-users`, and `python -m app.cli create-demo-users`. The demo command (also run by the seed) creates `admin@firstaid.example` plus one local user per location (e.g. `surgery.ward@firstaid.example`), but only when `SEED_DEMO_ADMIN_PASSWORD` and `SEED_DEMO_LOCAL_PASSWORD` are set in `backend/.env`. The passwords live only there.
 
 The API is at http://localhost:8000/api/v1. Interactive docs are at http://localhost:8000/docs, and the health check is at `/health`.
 
@@ -73,7 +83,9 @@ The backend tests run against `TEST_DATABASE_URL`. They cover:
 - the ML contract (mock and HTTP client);
 - recommendations and alerts;
 - the end-to-end acceptance scenario (`tests/test_acceptance.py`) for a medicine and for a piece of equipment;
-- a check that every API call in the frontend matches a backend route (`tests/test_frontend_contract.py`).
+- a check that every API call in the frontend matches a backend route (`tests/test_frontend_contract.py`);
+- sign-in, session expiry and login throttling; a sweep that every route requires a session; what a local user may and may not see or do (`tests/test_auth.py`, `tests/test_access.py`);
+- order requests, including two admins approving at the same moment, notifications, and version conflicts (`tests/test_requests.py`, `tests/test_versions.py`).
 
 ## Configuration
 
@@ -92,6 +104,10 @@ All settings come from environment variables or `backend/.env`; see `backend/.en
 | `DAILY_REFRESH_TIME` | Local time of the daily run, HH:MM (default 06:00) |
 | `APP_TIMEZONE` | Time zone for the daily run (default Europe/Belgrade) |
 | `CORS_ORIGINS` | Allowed frontend origins |
+| `JWT_SECRET` | Secret that signs the session cookie, at least 32 characters (required in production; generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `SESSION_HOURS` | How long a sign-in lasts (default 8) |
+| `COOKIE_SECURE` | `true` when the app is served over HTTPS (default false for local use) |
+| `SEED_DEMO_ADMIN_PASSWORD`, `SEED_DEMO_LOCAL_PASSWORD` | Optional: create demo users with these passwords |
 
 In `production` the mock is refused unless `ALLOW_MOCK_ML_IN_PRODUCTION=true`.
 
@@ -109,7 +125,10 @@ The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_cl
 6. **Alerts.** Rule alerts (low stock, expiring soon, delayed delivery) are re-evaluated after every change; "Re-check alerts now" re-evaluates them on demand for conditions caused only by time passing. ML alerts come from optimization runs. An alert and an open recommendation for the same resource at the same location are linked: the alert lists it as a "Suggested action" (with Accept), the recommendation lists the alert as "Related alert".
 7. **Refresh all.** "Refresh all recommendations" (Recommendations tab) runs forecast + optimization for every active resource at every location that has stock or movements; one failing pair does not stop the rest. The same job runs automatically every day at `DAILY_REFRESH_TIME`; if the backend was not running at that time, it runs as soon as the backend starts that day (catch-up). Each run is recorded in `job_runs`; a database advisory lock and a unique row per day prevent overlapping or repeated runs, also with several backend processes.
 8. **Needs attention.** The dashboard starts with open alerts and recommendations waiting for a decision, with their actions in place; the badge on "Alerts & Recommendations" counts open alerts plus undecided recommendations.
-9. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
+9. **Order requests.** A local user asks for a quantity of a resource for their location. Administrators are notified and see the request on the **Order requests** board (also counted on the dashboard). Approving picks a supplier with a current offer and creates the purchase order and expected delivery in one transaction. Rejecting requires a reason. The requester is notified either way.
+10. **Notifications.** The bell next to the app name shows unread notifications: new alerts (to administrators and that location's users), new order requests, decisions on requests, and new recommendations from a refresh run (one per run).
+11. **Several users at once.** Stock changes lock the rows they change. Edits carry a version, so a change made by someone else in the meantime gives a clear "reload and try again" (HTTP 409) instead of being overwritten. Approvals lock the request, so it can only be approved once.
+12. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
 
 Design choices and their reasons are in `docs/DECISIONS.md`.
 
