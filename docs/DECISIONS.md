@@ -253,3 +253,23 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   "Request #N waiting for approval" instead of the button (`open_request_id` on alerts).
 - **implementation** Cancelling a request notifies the admins ("Request #N cancelled by …") and marks their original
   "new request" notification read, in the same transaction; a link to a request opens it whatever its status.
+
+## Docker
+
+- **implementation** One command: `start.ps1` (or `docker compose up -d --build`). Three services: `db`
+  (postgres:16, named volume, healthcheck, no published port, so a local PostgreSQL on 5432 is untouched), `backend`
+  (python:3.12-slim, non-root user, healthcheck on /health, not published) and `frontend` (multi-stage: Vite build,
+  then nginx serving the SPA and proxying `/api` to the backend). The browser sees one origin (port 8080), so the
+  httpOnly SameSite=Strict cookie needs no CORS. Startup order follows the healthchecks: db, backend, frontend.
+- **implementation** The backend entrypoint runs `alembic upgrade head`, then `app.bootstrap`, then uvicorn with
+  proxy headers. `app.bootstrap` loads demo data only when SEED_DEMO=true AND the database is empty. It creates a first
+  admin only when FIRST_ADMIN_EMAIL/PASSWORD are set AND no active admin exists. Both are idempotent, so a restart
+  never re-seeds.
+- **decision** In containers APP_ENV defaults to `production` (JWT_SECRET mandatory, enforced by compose and by the
+  settings check). ALLOW_MOCK_ML_IN_PRODUCTION defaults to true until a real ML service is connected; mock results
+  stay marked SIMULATED. Secrets live only in the git-ignored root `.env`. `start.ps1` generates missing ones with a
+  cryptographic RNG and never prints them. It reuses the local demo passwords from `backend/.env`, so the same demo
+  sign-ins work in both setups.
+- **tested** Fresh volume: all 10 migrations, seed (ledger check passed), 3 demo users, and the daily-run catch-up
+  (26 pairs, 21 recommendations). Sign-in as admin and as a local user via port 8080, with local-user scope
+  (403 on suppliers). `docker compose down` + `up`: data kept, no re-seed, the daily run not repeated.

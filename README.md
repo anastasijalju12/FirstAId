@@ -10,10 +10,36 @@ Inventory and early procurement planning for medicines and medical equipment. It
 backend/    FastAPI + SQLAlchemy 2 + Alembic (Python 3.12)
 frontend/   React 19 + TypeScript + Vite + Tailwind + Recharts
 docs/       SPEC.md (requirements), DECISIONS.md (design decisions), ML_CONTRACT.md (backend <-> ML JSON contract)
-docker-compose.yml   PostgreSQL + backend + frontend (not yet tested, see below)
+docker-compose.yml   PostgreSQL + backend + frontend in containers; start.ps1 starts them with one command
 ```
 
-## Run locally (tested on Windows 10)
+## Run with Docker (one command)
+
+Needs Docker Desktop (tested with engine 29.10, Compose v5.8, on Windows 10). In the project folder:
+
+```powershell
+.\start.ps1
+```
+
+The script:
+
+1. Creates `.env` if it is missing and fills in any secrets that are missing with random values: the database password, `JWT_SECRET`, and the demo passwords. It never prints them.
+2. Runs `docker compose up -d --build`.
+3. Waits until the app answers, then opens **http://localhost:8080**.
+
+If `.env` is already filled in, `docker compose up -d --build` alone does the same.
+
+- **Containers:** `db` (PostgreSQL 16, data in the `pgdata` volume, no published port), `backend` (FastAPI, not published), and `frontend` (nginx serving the web app and forwarding `/api` to the backend on the same address, so the sign-in cookie works).
+- **First start:** applies all migrations. With `SEED_DEMO=true` and an empty database, it loads the synthetic demo data and the demo users: `admin@firstaid.example` plus one local user per location, with passwords `SEED_DEMO_ADMIN_PASSWORD` / `SEED_DEMO_LOCAL_PASSWORD` in `.env`. Later starts only migrate; they never re-seed.
+- **For real use:** set `SEED_DEMO=false` and either `FIRST_ADMIN_EMAIL` / `FIRST_ADMIN_PASSWORD`, or run `docker compose run --rm backend python -m app.cli create-admin`.
+- **The daily 06:00 refresh** runs inside the backend container. If the containers were off at 06:00, it runs once when they start.
+- **Stop:** `docker compose down`. The data is kept. `docker compose down -v` also deletes the database volume.
+- **Logs:** `docker compose logs -f backend`. Status: `docker compose ps`.
+- **Other settings:** see `.env.example`, for example `WEB_PORT`, `ML_CLIENT` and `ML_SERVICE_URL`, `APP_TIMEZONE`, `DAILY_REFRESH_TIME`, and `COOKIE_SECURE=true` behind HTTPS.
+
+The containers use their own database. A local PostgreSQL and the local development setup below are not affected and can run at the same time (on ports 8000 and 5173).
+
+## Run locally for development (tested on Windows 10)
 
 ### Prerequisites
 
@@ -131,15 +157,3 @@ The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_cl
 12. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
 
 Design choices and their reasons are in `docs/DECISIONS.md`.
-
-## Docker (not yet tested)
-
-`docker-compose.yml` and the Dockerfiles are written but have **not been run**: Docker needs CPU virtualization, which is currently disabled in the BIOS of the development machine. Intended use:
-
-```powershell
-copy .env.example .env      # set POSTGRES_PASSWORD
-docker compose up --build
-docker compose exec backend python -m app.seed --reset
-```
-
-When it works, the frontend will be at http://localhost:8080 and the API at http://localhost:8000. PostgreSQL is published on port 5433 so it does not clash with a local installation.
