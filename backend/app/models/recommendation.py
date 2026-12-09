@@ -1,0 +1,57 @@
+from datetime import date, datetime
+
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base, utcnow
+from app.models.enums import RecommendationStatus, RecommendationType, db_enum
+
+
+class Recommendation(Base):
+    __tablename__ = "recommendations"
+    __table_args__ = (
+        CheckConstraint("suggested_quantity > 0", name="quantity_positive"),
+        CheckConstraint(
+            "(recommendation_type = 'PURCHASE' AND source_location_id IS NULL)"
+            " OR (recommendation_type = 'TRANSFER' AND supplier_id IS NULL AND source_location_id IS NOT NULL"
+            " AND source_location_id <> destination_location_id)",
+            name="type_fields_consistent",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"), index=True)
+    destination_location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    source_location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"))
+    recommendation_type: Mapped[RecommendationType] = mapped_column(
+        db_enum(RecommendationType, "recommendation_type")
+    )
+    suggested_quantity: Mapped[int]
+    safety_stock: Mapped[int | None]
+    order_by: Mapped[date | None]
+    reason: Mapped[str | None] = mapped_column(Text)
+    expected_impact: Mapped[dict | None] = mapped_column(JSONB)
+    status: Mapped[RecommendationStatus] = mapped_column(
+        db_enum(RecommendationStatus, "recommendation_status"), default=RecommendationStatus.PENDING, index=True
+    )
+    # Values originally proposed by the ML component, kept when a user modifies the recommendation.
+    original_values: Mapped[dict | None] = mapped_column(JSONB)
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    model_name: Mapped[str] = mapped_column(String(100))
+    model_version: Mapped[str] = mapped_column(String(50))
+    is_simulated: Mapped[bool]
+    request_id: Mapped[str] = mapped_column(String(64), index=True)
+    generated_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+    resource: Mapped["Resource"] = relationship(lazy="joined")  # noqa: F821
+    destination_location: Mapped["Location"] = relationship(  # noqa: F821
+        foreign_keys=[destination_location_id], lazy="joined"
+    )
+    source_location: Mapped["Location | None"] = relationship(  # noqa: F821
+        foreign_keys=[source_location_id], lazy="joined"
+    )
+    supplier: Mapped["Supplier | None"] = relationship(lazy="joined")  # noqa: F821

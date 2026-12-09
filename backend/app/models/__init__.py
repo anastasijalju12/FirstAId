@@ -1,0 +1,36 @@
+"""Import every model so Base.metadata is complete (Alembic autogenerate, mappers)."""
+
+from app.models.alert import Alert
+from app.models.batch import Batch
+from app.models.consumption import ConsumptionRecord
+from app.models.forecast import Forecast
+from app.models.inventory import InventoryBalance
+from app.models.location import Location
+from app.models.medical_equipment import MedicalEquipment
+from app.models.medicine import Medicine
+from app.models.organization import Organization
+from app.models.procurement import ExpectedDelivery, PurchaseOrder, PurchaseOrderItem
+from app.models.recommendation import Recommendation
+from app.models.resource import Resource
+from app.models.stock_movement import StockMovement
+from app.models.supplier import Supplier, SupplierOffer
+
+__all__ = [
+    "Alert",
+    "Batch",
+    "ConsumptionRecord",
+    "ExpectedDelivery",
+    "Forecast",
+    "InventoryBalance",
+    "Location",
+    "MedicalEquipment",
+    "Medicine",
+    "Organization",
+    "PurchaseOrder",
+    "PurchaseOrderItem",
+    "Recommendation",
+    "Resource",
+    "StockMovement",
+    "Supplier",
+    "SupplierOffer",
+]

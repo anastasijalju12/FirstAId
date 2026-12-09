@@ -1,0 +1,47 @@
+"""Application configuration, read from environment variables (and an optional .env file)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: Literal["development", "test", "production"] = "development"
+    database_url: str = Field(
+        default="postgresql+psycopg://firstaid:firstaid@localhost:5432/firstaid",
+        description="SQLAlchemy URL of the PostgreSQL database.",
+    )
+
+    # ML integration
+    ml_client: Literal["mock", "http"] = "mock"
+    ml_service_url: str | None = None
+    ml_timeout_seconds: float = 30.0
+    # Mock ML output is never acceptable as real output in production unless explicitly allowed.
+    allow_mock_ml_in_production: bool = False
+
+    # Business rules
+    expiry_warning_days: int = 30
+    currency: str = "RSD"
+
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _check_ml(self) -> "Settings":
+        if self.ml_client == "http" and not self.ml_service_url:
+            raise ValueError("ML_SERVICE_URL must be set when ML_CLIENT=http")
+        if self.app_env == "production" and self.ml_client == "mock" and not self.allow_mock_ml_in_production:
+            raise ValueError("ML_CLIENT=mock is not allowed when APP_ENV=production")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

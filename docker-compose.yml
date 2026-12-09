@@ -1,0 +1,42 @@
+# NOTE: not yet tested — Docker cannot run on the dev machine until CPU virtualization is enabled in BIOS.
+# Usage: copy .env.example to .env, set POSTGRES_PASSWORD, then `docker compose up --build`.
+# Seed demo data (synthetic): `docker compose exec backend python -m app.seed --reset`
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: firstaid
+      POSTGRES_USER: firstaid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U firstaid -d firstaid"]
+      interval: 5s
+      retries: 10
+    ports:
+      - "5433:5432"
+
+  backend:
+    build: ./backend
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://firstaid:${POSTGRES_PASSWORD}@db:5432/firstaid
+      ML_CLIENT: ${ML_CLIENT:-mock}
+      ML_SERVICE_URL: ${ML_SERVICE_URL:-}
+      CORS_ORIGINS: http://localhost:8080
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:

@@ -1,0 +1,93 @@
+import datetime as dt
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.models.enums import ForecastFrequency
+from app.schemas.common import ORMModel
+
+
+class ForecastGenerateRequest(BaseModel):
+    resource_id: int | None = Field(default=None, description="Product-level forecast.")
+    category_code: str | None = Field(
+        default=None,
+        max_length=16,
+        description="Category-level forecast (ATC prefix); used when resource_id is not given.",
+    )
+    location_id: int | None = Field(default=None, description="NULL = all locations aggregated.")
+    horizons: list[int] = Field(default_factory=lambda: [7, 14, 30], min_length=1, max_length=10)
+    history_days: int = Field(default=90, ge=7, le=730)
+    frequency: ForecastFrequency = ForecastFrequency.DAILY
+
+    @model_validator(mode="after")
+    def _series(self) -> "ForecastGenerateRequest":
+        if (self.resource_id is None) == (self.category_code is None):
+            raise ValueError("give exactly one of resource_id or category_code")
+        return self
+
+    @field_validator("horizons")
+    @classmethod
+    def _h(cls, v: list[int]) -> list[int]:
+        if any(h <= 0 or h > 365 for h in v) or len(set(v)) != len(v):
+            raise ValueError("horizons must be distinct integers in 1..365")
+        return sorted(v)
+
+
+class ForecastRead(ORMModel):
+    id: int
+    resource_id: int | None
+    location_id: int | None
+    category_code: str | None
+    aggregation_level: str
+    frequency: ForecastFrequency
+    horizon_days: int
+    forecast_date: dt.date
+    predicted_quantity: float
+    lower_bound: float | None
+    upper_bound: float | None
+    model_name: str
+    model_version: str
+    is_simulated: bool
+    request_id: str
+    generated_at: dt.datetime
+
+
+class ForecastPointRead(BaseModel):
+    horizon_days: int
+    predicted_quantity: float
+    lower_bound: float | None
+    upper_bound: float | None
+
+
+class ForecastRun(BaseModel):
+    """All horizons of one ML forecast call."""
+
+    request_id: str
+    resource_id: int | None
+    location_id: int | None
+    category_code: str | None
+    aggregation_level: str
+    frequency: ForecastFrequency
+    forecast_date: dt.date
+    model_name: str
+    model_version: str
+    is_simulated: bool
+    generated_at: dt.datetime
+    points: list[ForecastPointRead]
+
+
+class HistoryPoint(BaseModel):
+    date: dt.date
+    quantity: float
+
+
+class ForecastGenerateResult(BaseModel):
+    run: ForecastRun
+    history: list[HistoryPoint] = Field(description="The observations sent to the ML component.")
+
+
+class ResourceForecastView(BaseModel):
+    resource_id: int
+    location_id: int | None
+    unit: str
+    history: list[HistoryPoint]
+    latest_run: ForecastRun | None

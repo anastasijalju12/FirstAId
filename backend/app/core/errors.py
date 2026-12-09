@@ -1,0 +1,37 @@
+"""Domain errors raised by services and mapped to HTTP responses in app.main."""
+
+
+class DomainError(Exception):
+    status_code = 400
+
+    def __init__(self, detail: str):
+        super().__init__(detail)
+        self.detail = detail
+
+
+class NotFoundError(DomainError):
+    status_code = 404
+
+
+class ConflictError(DomainError):
+    """State conflict: duplicate, illegal status transition, already received, ..."""
+
+    status_code = 409
+
+
+class InsufficientStockError(ConflictError):
+    def __init__(self, detail: str, available: int):
+        super().__init__(detail)
+        self.available = available
+
+
+class BusinessValidationError(DomainError):
+    """Input is well-formed but violates a business rule (e.g. batch missing for a medicine)."""
+
+    status_code = 422
+
+
+class MLIntegrationError(DomainError):
+    """The ML component failed or returned an invalid response."""
+
+    status_code = 502
