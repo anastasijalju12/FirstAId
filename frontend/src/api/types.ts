@@ -1,0 +1,254 @@
+// Types mirroring the backend's Pydantic response/request schemas (backend/app/schemas).
+
+export type Category = "MEDICINE" | "MEDICAL_EQUIPMENT";
+export type MovementType = "RECEIPT" | "CONSUMPTION" | "TRANSFER_IN" | "TRANSFER_OUT" | "ADJUSTMENT" | "RETURN";
+export type DeliveryStatus = "PENDING" | "IN_TRANSIT" | "RECEIVED" | "DELAYED" | "CANCELLED";
+export type POStatus = "DRAFT" | "ORDERED" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
+export type AlertStatus = "OPEN" | "ACKNOWLEDGED" | "RESOLVED";
+export type Severity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type RecStatus = "PENDING" | "ACCEPTED" | "MODIFIED" | "REJECTED" | "COMPLETED" | "SUPERSEDED";
+export type RecType = "PURCHASE" | "TRANSFER";
+
+export interface MedicineDetails {
+  active_ingredient: string;
+  strength: string;
+  pharmaceutical_form: string;
+  atc_code: string | null;
+}
+export interface EquipmentDetails {
+  manufacturer: string;
+  model: string;
+  serial_number: string | null;
+  capacity: string | null;
+  equipment_status: "OPERATIONAL" | "MAINTENANCE" | "OUT_OF_SERVICE" | "RETIRED";
+}
+export interface Resource {
+  id: number;
+  name: string;
+  code: string;
+  category: Category;
+  unit: string;
+  description: string | null;
+  is_active: boolean;
+  category_code: string | null;
+  medicine: MedicineDetails | null;
+  medical_equipment: EquipmentDetails | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface Location {
+  id: number;
+  organization_id: number;
+  name: string;
+  location_type: string;
+  address: string | null;
+}
+export interface Balance {
+  id: number;
+  location_id: number;
+  location_name: string;
+  resource_id: number;
+  resource_name: string;
+  resource_code: string;
+  category: Category;
+  unit: string;
+  batch_id: number | null;
+  batch_number: string | null;
+  expiry_date: string | null;
+  unit_cost: number | null;
+  quantity: number;
+  reserved_quantity: number;
+  available_quantity: number;
+  is_expired: boolean;
+  updated_at: string;
+}
+export interface ExpiringItem extends Balance {
+  days_to_expiry: number;
+}
+export interface Movement {
+  id: number;
+  resource_id: number;
+  resource_name: string;
+  batch_id: number | null;
+  batch_number: string | null;
+  location_id: number;
+  location_name: string;
+  movement_type: MovementType;
+  quantity: number;
+  reference_type: string | null;
+  reference_id: number | null;
+  operation_id: string;
+  document_number: string | null;
+  note: string | null;
+  created_at: string;
+}
+export interface OperationResult {
+  operation_id: string;
+  movements: Movement[];
+  balances: Balance[];
+}
+export interface Supplier {
+  id: number;
+  name: string;
+  tax_id: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  is_active: boolean;
+}
+export interface Offer {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  resource_id: number;
+  unit_price: number;
+  available_quantity: number | null;
+  lead_time_days: number;
+  minimum_order_quantity: number;
+  last_updated_at: string;
+  is_current: boolean;
+}
+export interface Delivery {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  resource_id: number;
+  resource_name: string;
+  unit: string;
+  destination_location_id: number;
+  destination_location_name: string;
+  purchase_order_item_id: number | null;
+  purchase_order_id: number | null;
+  quantity: number;
+  received_quantity: number | null;
+  ordered_at: string;
+  expected_date: string;
+  actual_received_at: string | null;
+  status: DeliveryStatus;
+  is_overdue: boolean;
+  note: string | null;
+}
+export interface PurchaseOrder {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  status: POStatus;
+  recommendation_id: number | null;
+  note: string | null;
+  total_cost: number | null;
+  created_at: string;
+  updated_at: string;
+  items: {
+    id: number;
+    resource_id: number;
+    resource_name: string;
+    unit: string;
+    destination_location_id: number;
+    quantity: number;
+    unit_price: number | null;
+    deliveries: Delivery[];
+  }[];
+}
+export interface ForecastPoint {
+  horizon_days: number;
+  predicted_quantity: number;
+  lower_bound: number | null;
+  upper_bound: number | null;
+}
+export interface ForecastRun {
+  request_id: string;
+  resource_id: number | null;
+  location_id: number | null;
+  category_code: string | null;
+  aggregation_level: string;
+  frequency: "DAILY" | "WEEKLY";
+  forecast_date: string;
+  model_name: string;
+  model_version: string;
+  is_simulated: boolean;
+  generated_at: string;
+  points: ForecastPoint[];
+}
+export interface HistoryPoint {
+  date: string;
+  quantity: number;
+}
+export interface ResourceForecastView {
+  resource_id: number;
+  location_id: number | null;
+  unit: string;
+  history: HistoryPoint[];
+  latest_run: ForecastRun | null;
+}
+export interface Alert {
+  id: number;
+  resource_id: number | null;
+  resource_name: string | null;
+  location_id: number | null;
+  location_name: string | null;
+  alert_type: string;
+  severity: Severity;
+  title: string;
+  description: string | null;
+  status: AlertStatus;
+  source: "RULE" | "ML";
+  is_simulated: boolean;
+  created_at: string;
+  resolved_at: string | null;
+}
+export interface Recommendation {
+  id: number;
+  resource_id: number;
+  resource_name: string;
+  unit: string;
+  recommendation_type: RecType;
+  destination_location_id: number;
+  destination_location_name: string;
+  source_location_id: number | null;
+  source_location_name: string | null;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  suggested_quantity: number;
+  safety_stock: number | null;
+  order_by: string | null;
+  reason: string | null;
+  expected_impact: Record<string, unknown> | null;
+  status: RecStatus;
+  original_values: Record<string, unknown> | null;
+  decision_note: string | null;
+  model_name: string;
+  model_version: string;
+  is_simulated: boolean;
+  request_id: string;
+  generated_at: string;
+  created_at: string;
+  purchase_order_id: number | null;
+}
+export interface DashboardSummary {
+  active_resources: number;
+  by_category: { category: Category; active_resources: number; total_quantity: number; total_available: number }[];
+  total_stock_quantity: number;
+  total_stock_value: number | null;
+  currency: string;
+  stock_lines_without_price: number;
+  open_alerts: number;
+  open_alerts_by_severity: Record<string, number>;
+  pending_purchase_recommendations: number;
+  pending_transfer_recommendations: number;
+  open_purchase_orders: number;
+  open_deliveries: number;
+  shortage_risks: {
+    resource_id: number;
+    resource_name: string;
+    location_id: number | null;
+    location_name: string | null;
+    available_quantity: number | null;
+    reason: string;
+    alert_id: number;
+  }[];
+  expiring_soon: ExpiringItem[];
+  recent_movements: Movement[];
+  recent_alerts: Alert[];
+  pending_recommendations: Recommendation[];
+  latest_forecasts: ForecastRun[];
+}

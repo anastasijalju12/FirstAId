@@ -1,0 +1,285 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api } from "../api/client";
+import { useLookups } from "../api/lookups";
+import type { Alert, AlertStatus, OperationResult, Recommendation, RecStatus } from "../api/types";
+import {
+  ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, SeverityBadge, SimulatedBadge,
+  StatusBadge, Table, Tabs, Td, fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
+} from "../components/ui";
+import { TransferForm } from "./Inventory";
+
+type Lookups = ReturnType<typeof useLookups>;
+type Tab = "alerts" | "recommendations";
+
+const ALERT_TYPES = [
+  "PREDICTED_SHORTAGE", "LOW_STOCK", "EXPIRING_SOON", "EXCESS_STOCK", "SUPPLIER_DELAY", "DEMAND_SPIKE", "INSUFFICIENT_CAPACITY",
+];
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: label(x) }));
+
+export default function AlertsPage() {
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab) ?? "alerts";
+  const lookups = useLookups();
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold text-slate-900">Alerts and recommendations</h1>
+      <Tabs<Tab>
+        tabs={[{ id: "alerts", label: "Alerts" }, { id: "recommendations", label: "Recommendations" }]}
+        value={tab}
+        onChange={(t) => setParams({ tab: t })}
+      />
+      {tab === "alerts" ? <AlertsTab lookups={lookups} /> : <RecommendationsTab lookups={lookups} />}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ alerts
+
+function AlertsTab({ lookups }: { lookups: Lookups }) {
+  const [f, setF] = useState<Record<string, string>>({ status: "UNRESOLVED" });
+  const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { data, error, loading, reload } = useLoad(
+    () => api.get<Alert[]>("/alerts", {
+      status: f.status === "UNRESOLVED" ? undefined : f.status,
+      unresolved_only: f.status === "UNRESOLVED" ? true : undefined,
+      alert_type: f.alert_type, severity: f.severity, resource_id: f.resource_id, location_id: f.location_id,
+    }),
+    [f],
+  );
+  const setStatus = (a: Alert, status: AlertStatus) => {
+    setActionError(null);
+    api.patch(`/alerts/${a.id}`, { status }).then(reload).catch((e: Error) => setActionError(e.message));
+  };
+  const evaluate = () => {
+    setActionError(null);
+    api.post("/alerts/evaluate").then(reload).catch((e: Error) => setActionError(e.message));
+  };
+
+  return (
+    <Card actions={<Button variant="secondary" small onClick={evaluate}>Re-check rules</Button>} title="Alerts">
+      <div className="mb-3 grid gap-3 md:grid-cols-5">
+        <Field label="Status">
+          <Select value={f.status} onChange={set("status")} placeholder="All"
+            options={[{ value: "UNRESOLVED", label: "Unresolved (open + acknowledged)" }, ...opts(["OPEN", "ACKNOWLEDGED", "RESOLVED"])]} />
+        </Field>
+        <Field label="Type"><Select value={f.alert_type} onChange={set("alert_type")} placeholder="All" options={opts(ALERT_TYPES)} /></Field>
+        <Field label="Severity"><Select value={f.severity} onChange={set("severity")} placeholder="All" options={opts(SEVERITIES)} /></Field>
+        <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
+        <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
+      </div>
+      <ErrorBox error={actionError ?? error} />
+      <Loading loading={loading && !data} />
+      {data && (
+        <Table head={["Severity", "Alert", "Resource / location", "Source", "Status", "Raised", ""]} empty={data.length === 0}>
+          {data.map((a) => (
+            <tr key={a.id}>
+              <Td><SeverityBadge severity={a.severity} /></Td>
+              <Td className="min-w-64">
+                <div className="font-medium text-slate-800">{a.title}</div>
+                <div className="text-xs text-slate-500">{label(a.alert_type)}{a.description ? ` · ${a.description}` : ""}</div>
+              </Td>
+              <Td className="min-w-40">{a.resource_name ?? "—"}<div className="text-xs text-slate-500">{a.location_name ?? ""}</div></Td>
+              <Td><Badge>{a.source === "ML" ? "ML" : "Rule"}</Badge> <SimulatedBadge show={a.is_simulated} /></Td>
+              <Td><StatusBadge status={a.status} />{a.resolved_at && <div className="text-xs text-slate-500">{fmtDateTime(a.resolved_at)}</div>}</Td>
+              <Td className="whitespace-nowrap text-xs text-slate-500">{fmtDateTime(a.created_at)}</Td>
+              <Td className="whitespace-nowrap">
+                <div className="flex flex-col items-start gap-1">
+                  {a.status === "OPEN" && <Button small variant="secondary" onClick={() => setStatus(a, "ACKNOWLEDGED")}>Acknowledge</Button>}
+                  {a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}
+                </div>
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </Card>
+  );
+}
+
+// --------------------------------------------------------- recommendations
+
+type Dialog =
+  | { kind: "accept" | "reject" | "modify" | "transfer"; rec: Recommendation }
+  | null;
+
+function RecommendationsTab({ lookups }: { lookups: Lookups }) {
+  const [f, setF] = useState<Record<string, string>>({});
+  const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { data, error, loading, reload } = useLoad(
+    () => api.get<Recommendation[]>("/recommendations", {
+      status: f.status, recommendation_type: f.recommendation_type, resource_id: f.resource_id, location_id: f.location_id,
+    }),
+    [f],
+  );
+  const done = (msg: string) => { setDialog(null); setNotice(msg); reload(); };
+
+  return (
+    <Card title="Recommendations">
+      <div className="mb-3 grid gap-3 md:grid-cols-4">
+        <Field label="Status" hint="By default superseded recommendations are hidden.">
+          <Select value={f.status} onChange={set("status")} placeholder="All current"
+            options={opts(["PENDING", "MODIFIED", "ACCEPTED", "COMPLETED", "REJECTED", "SUPERSEDED"] satisfies RecStatus[])} />
+        </Field>
+        <Field label="Type"><Select value={f.recommendation_type} onChange={set("recommendation_type")} placeholder="All" options={opts(["PURCHASE", "TRANSFER"])} /></Field>
+        <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
+        <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
+      </div>
+      {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
+      <ErrorBox error={error} />
+      <Loading loading={loading && !data} />
+      {data && (
+        <Table head={["Type", "Resource", "Quantity", "From → to", "Order by", "Reason", "Status", ""]} empty={data.length === 0}>
+          {data.map((r) => {
+            const decidable = r.status === "PENDING" || r.status === "MODIFIED";
+            return (
+              <tr key={r.id}>
+                <Td>
+                  <Badge color={r.recommendation_type === "PURCHASE" ? "blue" : "amber"}>{label(r.recommendation_type)}</Badge>
+                  <div className="mt-1"><SimulatedBadge show={r.is_simulated} /></div>
+                </Td>
+                <Td>{r.resource_name}<div className="text-xs text-slate-500">#{r.id} · {fmtDateTime(r.generated_at)}</div></Td>
+                <Td className="whitespace-nowrap font-medium">
+                  {fmtNum(r.suggested_quantity)} {r.unit}
+                  {r.safety_stock !== null && <div className="text-xs font-normal text-slate-500">safety stock {fmtNum(r.safety_stock)}</div>}
+                </Td>
+                <Td>{r.supplier_name ?? r.source_location_name ?? "—"} → {r.destination_location_name}</Td>
+                <Td className="whitespace-nowrap">{fmtDate(r.order_by)}</Td>
+                <Td className="min-w-64 max-w-sm text-xs text-slate-600">
+                  {r.reason}
+                  {r.original_values && <div className="mt-1 text-violet-700">Modified from: {Object.entries(r.original_values).map(([k, v]) => `${label(k)} ${String(v)}`).join(", ")}</div>}
+                  {r.decision_note && <div className="mt-1 italic">Note: {r.decision_note}</div>}
+                </Td>
+                <Td>
+                  <StatusBadge status={r.status} />
+                  {r.purchase_order_id && <div className="mt-1 text-xs"><Link className="text-blue-700" to="/procurement?tab=orders">PO #{r.purchase_order_id}</Link></div>}
+                </Td>
+                <Td className="whitespace-nowrap">
+                  {decidable && (
+                    <div className="flex flex-col items-start gap-1">
+                      <Button small onClick={() => setDialog({ kind: "accept", rec: r })}>Accept</Button>
+                      <Button small variant="secondary" onClick={() => setDialog({ kind: "modify", rec: r })}>Modify</Button>
+                      <Button small variant="danger" onClick={() => setDialog({ kind: "reject", rec: r })}>Reject</Button>
+                    </div>
+                  )}
+                  {r.status === "ACCEPTED" && r.recommendation_type === "TRANSFER" && (
+                    <Button small onClick={() => setDialog({ kind: "transfer", rec: r })}>Execute transfer</Button>
+                  )}
+                </Td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+
+      {dialog?.kind === "accept" && (
+        <Modal title={`Accept recommendation #${dialog.rec.id}`} onClose={() => setDialog(null)}>
+          <AcceptForm rec={dialog.rec} onCancel={() => setDialog(null)} onDone={done} />
+        </Modal>
+      )}
+      {dialog?.kind === "reject" && (
+        <Modal title={`Reject recommendation #${dialog.rec.id}`} onClose={() => setDialog(null)}>
+          <RejectForm rec={dialog.rec} onCancel={() => setDialog(null)} onDone={done} />
+        </Modal>
+      )}
+      {dialog?.kind === "modify" && (
+        <Modal title={`Modify recommendation #${dialog.rec.id}`} onClose={() => setDialog(null)}>
+          <ModifyForm rec={dialog.rec} lookups={lookups} onCancel={() => setDialog(null)} onDone={done} />
+        </Modal>
+      )}
+      {dialog?.kind === "transfer" && (
+        <Modal title="Execute transfer" onClose={() => setDialog(null)}>
+          <TransferForm
+            lookups={lookups}
+            initial={{
+              recommendation_id: String(dialog.rec.id), resource_id: String(dialog.rec.resource_id),
+              from_location_id: String(dialog.rec.source_location_id ?? ""), to_location_id: String(dialog.rec.destination_location_id),
+              quantity: String(dialog.rec.suggested_quantity),
+            }}
+            onDone={(res: OperationResult) => done(`Transferred: ${res.movements.length} stock movements recorded; recommendation completed.`)}
+          />
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
+function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
+  const [note, setNote] = useState("");
+  const [expected, setExpected] = useState("");
+  const purchase = rec.recommendation_type === "PURCHASE";
+  return (
+    <ActionForm
+      submitLabel="Accept"
+      onCancel={onCancel}
+      onSubmit={() => api.post<{ purchase_order: { id: number } | null }>(`/recommendations/${rec.id}/accept`, {
+        note: note || undefined, expected_date: purchase && expected ? expected : undefined,
+      }).then((r) => onDone(r.purchase_order
+        ? `Accepted: purchase order #${r.purchase_order.id} and an expected delivery were created.`
+        : "Accepted. No stock has moved yet: use “Execute transfer” to move it."))}
+    >
+      <p className="text-sm text-slate-700">
+        {purchase
+          ? <>Creates a purchase order to <b>{rec.supplier_name}</b> for <b>{fmtNum(rec.suggested_quantity)} {rec.unit}</b> of {rec.resource_name}, delivered to {rec.destination_location_name}.</>
+          : <>Approves moving <b>{fmtNum(rec.suggested_quantity)} {rec.unit}</b> of {rec.resource_name} from {rec.source_location_name} to {rec.destination_location_name}. Stock moves only when you execute the transfer.</>}
+      </p>
+      {purchase && <Field label="Expected delivery date (optional)" hint="Default: today + the supplier's lead time."><Input type="date" min={today()} value={expected} onChange={(e) => setExpected(e.target.value)} /></Field>}
+      <Field label="Note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+    </ActionForm>
+  );
+}
+
+function RejectForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
+  const [note, setNote] = useState("");
+  return (
+    <ActionForm
+      submitLabel="Reject"
+      onCancel={onCancel}
+      onSubmit={() => api.post(`/recommendations/${rec.id}/reject`, { note: note || undefined }).then(() => onDone(`Recommendation #${rec.id} rejected.`))}
+    >
+      <Field label="Reason (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+    </ActionForm>
+  );
+}
+
+function ModifyForm({ rec, lookups, onCancel, onDone }: {
+  rec: Recommendation; lookups: Lookups; onCancel: () => void; onDone: (m: string) => void;
+}) {
+  const purchase = rec.recommendation_type === "PURCHASE";
+  const [v, setV] = useState<Record<string, string>>({
+    suggested_quantity: String(rec.suggested_quantity),
+    supplier_id: String(rec.supplier_id ?? ""),
+    source_location_id: String(rec.source_location_id ?? ""),
+    destination_location_id: String(rec.destination_location_id),
+    order_by: rec.order_by ?? "",
+    decision_note: "",
+  });
+  const s = (k: string) => (e: { target: { value: string } } | string) => setV((o) => ({ ...o, [k]: typeof e === "string" ? e : e.target.value }));
+  const n = (x: string) => (x === "" ? undefined : Number(x));
+  return (
+    <ActionForm
+      submitLabel="Save changes"
+      onCancel={onCancel}
+      onSubmit={() => api.patch(`/recommendations/${rec.id}`, {
+        suggested_quantity: n(v.suggested_quantity),
+        supplier_id: purchase ? n(v.supplier_id) : undefined,
+        source_location_id: purchase ? undefined : n(v.source_location_id),
+        destination_location_id: n(v.destination_location_id),
+        order_by: v.order_by || undefined,
+        decision_note: v.decision_note || undefined,
+      }).then(() => onDone(`Recommendation #${rec.id} modified; the original values are kept. Accept it to act on it.`))}
+    >
+      <Field label={`Quantity (${rec.unit})`}><Input required type="number" min={1} value={v.suggested_quantity} onChange={s("suggested_quantity")} /></Field>
+      {purchase
+        ? <Field label="Supplier" hint="Must have a current offer for this resource."><Select required value={v.supplier_id} onChange={s("supplier_id")} options={lookups.supplierOptions} /></Field>
+        : <Field label="Transfer from"><Select required value={v.source_location_id} onChange={s("source_location_id")} options={lookups.locationOptions} /></Field>}
+      <Field label="Destination"><Select required value={v.destination_location_id} onChange={s("destination_location_id")} options={lookups.locationOptions} /></Field>
+      <Field label="Order by"><Input type="date" value={v.order_by} onChange={s("order_by")} /></Field>
+      <Field label="Why the change (optional)"><Input value={v.decision_note} onChange={s("decision_note")} /></Field>
+    </ActionForm>
+  );
+}
