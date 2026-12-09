@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
-import type { Alert, AlertStatus, OperationResult, Recommendation, RecStatus } from "../api/types";
+import type { Alert, AlertBrief, AlertStatus, OperationResult, Recommendation, RecommendationBrief, RecStatus } from "../api/types";
 import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, SeverityBadge, SimulatedBadge,
   StatusBadge, Table, Tabs, Td, fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
@@ -21,23 +21,113 @@ const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: label(x) }));
 export default function AlertsPage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as Tab) ?? "alerts";
+  const focus = Number(params.get("id")) || null;
   const lookups = useLookups();
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold text-slate-900">Alerts and recommendations</h1>
+      <HowItWorks />
       <Tabs<Tab>
         tabs={[{ id: "alerts", label: "Alerts" }, { id: "recommendations", label: "Recommendations" }]}
         value={tab}
         onChange={(t) => setParams({ tab: t })}
       />
-      {tab === "alerts" ? <AlertsTab lookups={lookups} /> : <RecommendationsTab lookups={lookups} />}
+      {tab === "alerts"
+        ? <AlertsTab lookups={lookups} focus={focus} clearFocus={() => setParams({ tab })} />
+        : <RecommendationsTab lookups={lookups} focus={focus} clearFocus={() => setParams({ tab })} />}
+    </div>
+  );
+}
+
+/** Link to one alert or recommendation on this page. */
+export const alertLink = (id: number) => `/alerts?tab=alerts&id=${id}`;
+export const recommendationLink = (id: number) => `/alerts?tab=recommendations&id=${id}`;
+
+function HowItWorks() {
+  return (
+    <details className="rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-2 text-sm text-slate-700">
+      <summary className="cursor-pointer font-medium text-blue-800">How alerts and recommendations work</summary>
+      <div className="mt-2 grid gap-3 pb-1 md:grid-cols-3">
+        <div>
+          <div className="font-medium text-slate-900">Alerts: something needs attention</div>
+          <p className="mt-1">
+            <b>Rule</b> alerts (low stock, expiring soon, delayed delivery) are checked automatically after every change.
+            Because some conditions arise just from time passing (a batch entering the expiry window, a delivery becoming overdue),
+            “Re-check alerts now” re-evaluates them on demand.
+          </p>
+          <p className="mt-1"><b>ML</b> alerts (predicted shortage, demand spike, excess stock) come from forecasting and optimization runs.</p>
+        </div>
+        <div>
+          <div className="font-medium text-slate-900">Recommendations: a proposed action</div>
+          <p className="mt-1">
+            A purchase or a transfer proposed by the optimizer when you click “Get recommendations” for a resource and location.
+            Nothing happens until a person accepts it; you can also modify or reject it. A newer run replaces older undecided proposals.
+          </p>
+        </div>
+        <div>
+          <div className="font-medium text-slate-900">How they connect</div>
+          <p className="mt-1">
+            An alert and a recommendation for the same resource at the same location are linked: the alert shows
+            “Suggested action”, the recommendation shows “Related alert”. Accepting a purchase creates a purchase order and an
+            expected delivery; stock changes only when the delivery is received. Accepting a transfer moves stock only when you execute it.
+          </p>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function FocusBanner({ what, onClear }: { what: string; onClear: () => void }) {
+  return (
+    <div className="mb-3 flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+      <span>Showing {what} only.</span>
+      <Button small variant="ghost" onClick={onClear}>Show all</Button>
+    </div>
+  );
+}
+
+function SuggestedActions({ actions, onAccept }: { actions: RecommendationBrief[]; onAccept: (id: number) => void }) {
+  if (actions.length === 0) return null;
+  return (
+    <div className="mt-1.5 space-y-1">
+      {actions.map((s) => {
+        const decidable = s.status === "PENDING" || s.status === "MODIFIED";
+        return (
+          <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-md bg-emerald-50 px-2 py-1 text-xs text-emerald-900">
+            <span>
+              <b>Suggested action:</b> {s.recommendation_type === "PURCHASE" ? "buy" : "transfer"} {fmtNum(s.suggested_quantity)} {s.unit}
+              {s.recommendation_type === "PURCHASE" ? ` from ${s.supplier_name}` : ` from ${s.source_location_name}`}
+              {!decidable && ` (${label(s.status).toLowerCase()})`}
+            </span>
+            <Link className="font-medium text-blue-700 hover:underline" to={recommendationLink(s.id)}>Open #{s.id}</Link>
+            {decidable && <Button small onClick={() => onAccept(s.id)}>Accept</Button>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RelatedAlerts({ alerts }: { alerts: AlertBrief[] }) {
+  if (alerts.length === 0) return null;
+  return (
+    <div className="mt-1.5 space-y-1">
+      {alerts.map((a) => (
+        <div key={a.id} className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-slate-500">Related alert:</span>
+          <SeverityBadge severity={a.severity} />
+          <Link className="text-blue-700 hover:underline" to={alertLink(a.id)}>{a.title}</Link>
+        </div>
+      ))}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ alerts
 
-function AlertsTab({ lookups }: { lookups: Lookups }) {
+function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: number | null; clearFocus: () => void }) {
+  const [accepting, setAccepting] = useState<Recommendation | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [f, setF] = useState<Record<string, string>>({ status: "UNRESOLVED" });
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const [actionError, setActionError] = useState<string | null>(null);
@@ -55,11 +145,26 @@ function AlertsTab({ lookups }: { lookups: Lookups }) {
   };
   const evaluate = () => {
     setActionError(null);
-    api.post("/alerts/evaluate").then(reload).catch((e: Error) => setActionError(e.message));
+    api.post<{ created: number; resolved: number; open_total: number }>("/alerts/evaluate")
+      .then((r) => { setNotice(`Re-checked: ${r.created} new, ${r.resolved} resolved automatically, ${r.open_total} open in total.`); reload(); })
+      .catch((e: Error) => setActionError(e.message));
   };
+  const openAccept = (id: number) => {
+    setActionError(null);
+    api.get<Recommendation>(`/recommendations/${id}`).then(setAccepting).catch((e: Error) => setActionError(e.message));
+  };
+  const rows = data && focus ? data.filter((a) => a.id === focus) : data;
 
   return (
-    <Card actions={<Button variant="secondary" small onClick={evaluate}>Re-check rules</Button>} title="Alerts">
+    <Card
+      title="Alerts"
+      actions={
+        <Button variant="secondary" small onClick={evaluate}
+          title="Alerts are checked automatically after every change. This re-evaluates the time-based rules now, e.g. a batch that has entered the expiry window or a delivery that became overdue since the last change.">
+          Re-check alerts now
+        </Button>
+      }
+    >
       <div className="mb-3 grid gap-3 md:grid-cols-5">
         <Field label="Status">
           <Select value={f.status} onChange={set("status")} placeholder="All"
@@ -70,16 +175,19 @@ function AlertsTab({ lookups }: { lookups: Lookups }) {
         <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
         <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
       </div>
+      {focus && <FocusBanner what={`alert #${focus}`} onClear={clearFocus} />}
+      {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox error={actionError ?? error} />
       <Loading loading={loading && !data} />
-      {data && (
-        <Table head={["Severity", "Alert", "Resource / location", "Source", "Status", "Raised", ""]} empty={data.length === 0}>
-          {data.map((a) => (
+      {rows && (
+        <Table head={["Severity", "Alert", "Resource / location", "Source", "Status", "Raised", ""]} empty={rows.length === 0}>
+          {rows.map((a) => (
             <tr key={a.id}>
               <Td><SeverityBadge severity={a.severity} /></Td>
               <Td className="min-w-64">
                 <div className="font-medium text-slate-800">{a.title}</div>
                 <div className="text-xs text-slate-500">{label(a.alert_type)}{a.description ? ` · ${a.description}` : ""}</div>
+                <SuggestedActions actions={a.suggested_actions ?? []} onAccept={openAccept} />
               </Td>
               <Td className="min-w-40">{a.resource_name ?? "—"}<div className="text-xs text-slate-500">{a.location_name ?? ""}</div></Td>
               <Td><Badge>{a.source === "ML" ? "ML" : "Rule"}</Badge> <SimulatedBadge show={a.is_simulated} /></Td>
@@ -96,6 +204,11 @@ function AlertsTab({ lookups }: { lookups: Lookups }) {
           ))}
         </Table>
       )}
+      {accepting && (
+        <Modal title={`Accept recommendation #${accepting.id}`} onClose={() => setAccepting(null)}>
+          <AcceptForm rec={accepting} onCancel={() => setAccepting(null)} onDone={(m) => { setAccepting(null); setNotice(m); reload(); }} />
+        </Modal>
+      )}
     </Card>
   );
 }
@@ -106,7 +219,7 @@ type Dialog =
   | { kind: "accept" | "reject" | "modify" | "transfer"; rec: Recommendation }
   | null;
 
-function RecommendationsTab({ lookups }: { lookups: Lookups }) {
+function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: number | null; clearFocus: () => void }) {
   const [f, setF] = useState<Record<string, string>>({});
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -118,6 +231,7 @@ function RecommendationsTab({ lookups }: { lookups: Lookups }) {
     [f],
   );
   const done = (msg: string) => { setDialog(null); setNotice(msg); reload(); };
+  const rows = data && focus ? data.filter((r) => r.id === focus) : data;
 
   return (
     <Card title="Recommendations">
@@ -130,12 +244,13 @@ function RecommendationsTab({ lookups }: { lookups: Lookups }) {
         <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
         <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
       </div>
+      {focus && <FocusBanner what={`recommendation #${focus}`} onClear={clearFocus} />}
       {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox error={error} />
       <Loading loading={loading && !data} />
-      {data && (
-        <Table head={["Type", "Resource", "Quantity", "From → to", "Order by", "Reason", "Status", ""]} empty={data.length === 0}>
-          {data.map((r) => {
+      {rows && (
+        <Table head={["Type", "Resource", "Quantity", "From → to", "Order by", "Reason", "Status", ""]} empty={rows.length === 0}>
+          {rows.map((r) => {
             const decidable = r.status === "PENDING" || r.status === "MODIFIED";
             return (
               <tr key={r.id}>
@@ -154,6 +269,7 @@ function RecommendationsTab({ lookups }: { lookups: Lookups }) {
                   {r.reason}
                   {r.original_values && <ModifiedFrom rec={r} lookups={lookups} />}
                   {r.decision_note && <div className="mt-1 italic">Note: {r.decision_note}</div>}
+                  <RelatedAlerts alerts={r.related_alerts ?? []} />
                 </Td>
                 <Td>
                   <StatusBadge status={r.status} />

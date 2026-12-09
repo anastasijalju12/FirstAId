@@ -1,9 +1,32 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.alert import Alert
 from app.models.enums import AlertSeverity, AlertSource, AlertStatus, AlertType
+
+
+class RecommendationBrief(BaseModel):
+    """An open proposed action for the same resource and location as an alert."""
+
+    id: int
+    recommendation_type: str
+    status: str
+    suggested_quantity: int
+    unit: str
+    supplier_name: str | None
+    source_location_name: str | None
+    is_simulated: bool
+
+
+class AlertBrief(BaseModel):
+    """An unresolved alert for the same resource and (destination) location as a recommendation."""
+
+    id: int
+    alert_type: AlertType
+    severity: AlertSeverity
+    status: AlertStatus
+    title: str
 
 
 class AlertRead(BaseModel):
@@ -22,6 +45,10 @@ class AlertRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
+    suggested_actions: list[RecommendationBrief] = Field(
+        default_factory=list,
+        description="Open recommendations (pending, modified or accepted) for this resource at this location.",
+    )
 
     @classmethod
     def from_model(cls, a: Alert) -> "AlertRead":

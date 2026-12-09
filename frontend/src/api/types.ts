@@ -209,6 +209,23 @@ export interface ResourceForecastView {
   history: HistoryPoint[];
   latest_run: ForecastRun | null;
 }
+export interface RecommendationBrief {
+  id: number;
+  recommendation_type: RecType;
+  status: RecStatus;
+  suggested_quantity: number;
+  unit: string;
+  supplier_name: string | null;
+  source_location_name: string | null;
+  is_simulated: boolean;
+}
+export interface AlertBrief {
+  id: number;
+  alert_type: string;
+  severity: Severity;
+  status: AlertStatus;
+  title: string;
+}
 export interface Alert {
   id: number;
   resource_id: number | null;
@@ -224,6 +241,7 @@ export interface Alert {
   is_simulated: boolean;
   created_at: string;
   resolved_at: string | null;
+  suggested_actions: RecommendationBrief[];
 }
 export interface Recommendation {
   id: number;
@@ -252,6 +270,7 @@ export interface Recommendation {
   generated_at: string;
   created_at: string;
   purchase_order_id: number | null;
+  related_alerts: AlertBrief[];
 }
 export interface DashboardSummary {
   active_resources: number;

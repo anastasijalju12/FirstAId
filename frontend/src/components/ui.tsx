@@ -108,9 +108,9 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge color={STATUS_COLOR[status] ?? "gray"}>{label(status)}</Badge>;
 }
 
-export function Button({ children, onClick, variant = "primary", type = "button", disabled, small }: {
+export function Button({ children, onClick, variant = "primary", type = "button", disabled, small, title }: {
   children: ReactNode; onClick?: () => void; variant?: "primary" | "secondary" | "danger" | "ghost";
-  type?: "button" | "submit"; disabled?: boolean; small?: boolean;
+  type?: "button" | "submit"; disabled?: boolean; small?: boolean; title?: string;
 }) {
   const styles = {
     primary: "bg-blue-600 text-white hover:bg-blue-700",
@@ -121,6 +121,7 @@ export function Button({ children, onClick, variant = "primary", type = "button"
   return (
     <button
       type={type}
+      title={title}
       onClick={onClick}
       disabled={disabled}
       className={`rounded-lg ${small ? "px-2 py-1 text-xs" : "px-3 py-1.5 text-sm"} font-medium ${styles} disabled:cursor-not-allowed disabled:opacity-50`}

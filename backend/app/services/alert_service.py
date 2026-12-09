@@ -25,7 +25,7 @@ from app.models.enums import (
 )
 from app.schemas.alerts import AlertEvaluationResult, AlertRead, AlertUpdate
 from app.schemas.ml import AlertProposal
-from app.services import inventory_service
+from app.services import inventory_service, links
 
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
 
@@ -62,7 +62,7 @@ def list_alerts(
         (AlertRead.from_model(a) for a in rows),
         key=lambda a: (a.status == AlertStatus.RESOLVED, severity_rank[a.severity.value]),
     )
-    return items, total or 0
+    return links.link_alerts(db, items), total or 0
 
 
 def update_status(db: Session, alert_id: int, data: AlertUpdate) -> AlertRead:
@@ -82,7 +82,7 @@ def update_status(db: Session, alert_id: int, data: AlertUpdate) -> AlertRead:
             alert.resolved_at = utcnow()
     db.commit()
     db.refresh(alert)
-    return AlertRead.from_model(alert)
+    return links.link_alerts(db, [AlertRead.from_model(alert)])[0]
 
 
 def _upsert(db: Session, fingerprint: str, **fields) -> tuple[Alert, bool]:

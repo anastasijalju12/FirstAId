@@ -280,3 +280,44 @@ def test_ml_alerts_are_stored_once(client, world, setup, stub_ml):
     assert ml_alerts[0]["is_simulated"] is True  # built on a mock (simulated) forecast
     risks = client.get("/api/v1/dashboard/summary").json()["shortage_risks"]
     assert [r["alert_id"] for r in risks] == [ml_alerts[0]["id"]]
+
+
+def test_alerts_and_recommendations_are_linked_by_resource_and_location(client, world, stub_ml, setup):
+    med = setup
+    stub_ml.proposals = [purchase(med, world, qty=60)]
+    stub_ml.alerts = [{"alert_type": "PREDICTED_SHORTAGE", "severity": "HIGH", "resource_id": med["id"],
+                       "location_id": world["ward"], "title": "Shortage soon"}]
+    r = client.post("/api/v1/recommendations/generate", json={"resource_id": med["id"], "location_id": world["ward"]})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    rec, alert = body["recommendations"][0], body["alerts"][0]
+    assert [a["id"] for a in rec["related_alerts"]] == [alert["id"]]
+    assert [s["id"] for s in alert["suggested_actions"]] == [rec["id"]]
+    assert alert["suggested_actions"][0]["recommendation_type"] == "PURCHASE"
+    assert alert["suggested_actions"][0]["suggested_quantity"] == 60
+
+    # Same links on the lists and the single reads.
+    listed = {a["id"]: a for a in client.get("/api/v1/alerts").json()}
+    assert [s["id"] for s in listed[alert["id"]]["suggested_actions"]] == [rec["id"]]
+    # Rule alerts for the same place link too (rules run after every change: here LOW_STOCK at the ward).
+    related = client.get(f"/api/v1/recommendations/{rec['id']}").json()["related_alerts"]
+    assert alert["id"] in [a["id"] for a in related]
+    assert {a["alert_type"] for a in related} == {"PREDICTED_SHORTAGE", "LOW_STOCK"}
+    low = next(a for a in related if a["alert_type"] == "LOW_STOCK")
+    assert [s["id"] for s in listed[low["id"]]["suggested_actions"]] == [rec["id"]]
+    # Other locations' alerts are not linked.
+    for a in listed.values():
+        if a["location_id"] != world["ward"]:
+            assert all(s["id"] != rec["id"] for s in a["suggested_actions"])
+
+    # Rejecting the proposal removes the suggested action; resolving the alert removes the related alert.
+    assert client.post(f"/api/v1/recommendations/{rec['id']}/reject", json={"note": "no"}).status_code == 200
+    again = {a["id"]: a for a in client.get("/api/v1/alerts").json()}
+    assert again[alert["id"]]["suggested_actions"] == []
+    stub_ml.proposals = [purchase(med, world, qty=70)]
+    rec2 = generate(client, med, world)[0]
+    assert alert["id"] in [a["id"] for a in rec2["related_alerts"]]
+    resolved = client.patch(f"/api/v1/alerts/{alert['id']}", json={"status": "RESOLVED"})
+    assert resolved.status_code == 200 and resolved.json()["suggested_actions"] == []
+    after = client.get(f"/api/v1/recommendations/{rec2['id']}").json()["related_alerts"]
+    assert alert["id"] not in [a["id"] for a in after]

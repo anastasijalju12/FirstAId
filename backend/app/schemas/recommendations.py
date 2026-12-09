@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.models.enums import ForecastFrequency, RecommendationStatus, RecommendationType
 from app.models.recommendation import Recommendation
-from app.schemas.alerts import AlertRead
+from app.schemas.alerts import AlertBrief, AlertRead
 from app.schemas.procurement import PurchaseOrderRead
 
 
@@ -37,6 +37,9 @@ class RecommendationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     purchase_order_id: int | None = None
+    related_alerts: list[AlertBrief] = Field(
+        default_factory=list, description="Unresolved alerts for this resource at the destination location."
+    )
 
     @classmethod
     def from_model(cls, r: Recommendation, purchase_order_id: int | None = None) -> "RecommendationRead":

@@ -159,3 +159,10 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   `DELETE /supplier-offers/{id}` sets `withdrawn_at` (migration f6f8f8e75f7f): the offer is kept in history but is no
   longer current, so recommendations, the optimizer input and order defaults ignore it. Withdrawing the latest offer
   leaves the pair with no current offer (an older offer does not come back); entering a new offer restores it.
+- **implementation** Alerts and recommendations are linked at read time by (resource, location), not by a stored
+  foreign key. `AlertRead.suggested_actions` lists open recommendations (PENDING, MODIFIED, ACCEPTED) whose destination
+  is the alert's location; `RecommendationRead.related_alerts` lists unresolved alerts for the same pair. This links
+  rule alerts (e.g. LOW_STOCK raised after the run) as well as ML alerts from the same run, and links disappear on
+  their own when the alert is resolved or the proposal decided or superseded. Each list is linked with one bulk query.
+- **UI** "Re-check rules" is now "Re-check alerts now" with a tooltip; the Alerts page has a collapsible "How alerts
+  and recommendations work" panel; `/alerts?tab=…&id=N` shows a single alert or recommendation (used by the links).

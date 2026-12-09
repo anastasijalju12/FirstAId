@@ -37,7 +37,7 @@ from app.schemas.recommendations import (
     RecommendationRead,
     RecommendationUpdate,
 )
-from app.services import alert_service, forecast_service, inventory_service, procurement_service
+from app.services import alert_service, forecast_service, inventory_service, links, procurement_service
 from app.services.lookup import get_location, get_resource, get_supplier
 
 DECIDABLE = (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED)
@@ -50,8 +50,9 @@ def _po_id_for(db: Session, rec_id: int) -> int | None:
     return db.scalar(select(PurchaseOrder.id).where(PurchaseOrder.recommendation_id == rec_id))
 
 
-def _read(db: Session, rec: Recommendation) -> RecommendationRead:
-    return RecommendationRead.from_model(rec, _po_id_for(db, rec.id))
+def _read(db: Session, rec: Recommendation, *, link: bool = True) -> RecommendationRead:
+    read = RecommendationRead.from_model(rec, _po_id_for(db, rec.id))
+    return links.link_recommendations(db, [read])[0] if link else read
 
 
 def get_recommendation(db: Session, rec_id: int) -> RecommendationRead:
@@ -89,7 +90,7 @@ def list_recommendations(
         q = q.where(Recommendation.destination_location_id == location_id)
     total = db.scalar(select(func.count()).select_from(q.with_only_columns(Recommendation.id).subquery()))
     rows = db.scalars(q.order_by(Recommendation.created_at.desc(), Recommendation.id.desc()).limit(limit).offset(offset))
-    return [_read(db, r) for r in rows.all()], total or 0
+    return links.link_recommendations(db, [_read(db, r, link=False) for r in rows.all()]), total or 0
 
 
 # ------------------------------------------------------------------ optimize
@@ -255,8 +256,8 @@ async def optimize(db: Session, ml: MLClient, req: OptimizeRequest, *, as_of: da
         model_name=response.model.name,
         model_version=response.model.version,
         is_simulated=is_simulated,
-        recommendations=[_read(db, r) for r in recs],
-        alerts=[AlertRead.from_model(a) for a in alerts],
+        recommendations=links.link_recommendations(db, [_read(db, r, link=False) for r in recs]),
+        alerts=links.link_alerts(db, [AlertRead.from_model(a) for a in alerts]),
     )
 
 
