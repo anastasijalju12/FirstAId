@@ -242,3 +242,14 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   balance and the movement in one transaction (tested with parallel updates), the daily job is guarded by an advisory
   lock, and the points above cover edits and approvals. Several people can therefore work against one PostgreSQL
   server at the same time. For use outside a trusted network, put the app behind HTTPS and set `COOKIE_SECURE=true`.
+- **decision (user)** "Needs attention" is collapsed by default at the top of both dashboards: one line with the
+  counts, coloured by the most severe open alert; the open/closed choice is remembered per user in the browser.
+  Local users get no location filters or pickers (their location is shown as a fixed label).
+- **implementation** Order request from an alert (local users, on alerts about a resource at their location, except
+  EXCESS_STOCK): `GET /order-requests/template?alert_id=` prefills resource, note "From alert #N: …" and a quantity
+  taken from the newest undecided recommendation for that resource there (with its order-by date), else safety stock
+  minus usable stock, else empty. It exposes no prices or suppliers. The request stores `alert_id` (the admin board
+  links back to the alert). If a request for that resource at that location is already waiting, the alert shows
+  "Request #N waiting for approval" instead of the button (`open_request_id` on alerts).
+- **implementation** Cancelling a request notifies the admins ("Request #N cancelled by …") and marks their original
+  "new request" notification read, in the same transaction; a link to a request opens it whatever its status.
