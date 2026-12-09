@@ -62,8 +62,11 @@ function HowItWorks() {
         <div>
           <div className="font-medium text-slate-900">Recommendations: a proposed action</div>
           <p className="mt-1">
-            A purchase or a transfer proposed by the optimizer when you click “Get recommendations” for a resource and location.
-            Nothing happens until a person accepts it; you can also modify or reject it. A newer run replaces older undecided proposals.
+            A purchase or a transfer proposed by the optimizer: for one resource and location (“Get recommendations”), for all of
+            them (“Refresh all recommendations”), and automatically every morning. Nothing happens until a person accepts it;
+            you can also modify or reject it. A newer run replaces older <i>pending</i> proposals for the same resource and
+            location; a proposal you modified is kept and shown next to the newer one (“Newer proposal”). Accepting one of
+            them replaces the other.
           </p>
         </div>
         <div>
@@ -106,6 +109,24 @@ export function SuggestedActions({ actions, onAccept }: { actions: Recommendatio
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** An edited older proposal and a newer one for the same resource and location: accepting one replaces the other. */
+export function Alternatives({ rec }: { rec: Recommendation }) {
+  if (!rec.alternatives?.length) return null;
+  return (
+    <div className="mt-1.5 space-y-0.5">
+      {rec.alternatives.map((a) => (
+        <div key={a.id} className="rounded-md bg-violet-50 px-2 py-1 text-xs text-violet-900">
+          {a.is_newer ? "Newer proposal" : a.status === "MODIFIED" ? "Edited earlier proposal" : "Earlier proposal"}:{" "}
+          <Link className="font-medium text-blue-700 hover:underline" to={recommendationLink(a.id)}>
+            #{a.id} {label(a.recommendation_type).toLowerCase()} {fmtNum(a.suggested_quantity)} {rec.unit}
+          </Link>
+          {" "}· accepting either replaces the other
+        </div>
+      ))}
     </div>
   );
 }
@@ -273,6 +294,7 @@ function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; 
                   {r.original_values && <ModifiedFrom rec={r} lookups={lookups} />}
                   {r.decision_note && <div className="mt-1 italic">Note: {r.decision_note}</div>}
                   <RelatedAlerts alerts={r.related_alerts ?? []} />
+                  <Alternatives rec={r} />
                 </Td>
                 <Td>
                   <StatusBadge status={r.status} />

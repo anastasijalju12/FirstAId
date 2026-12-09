@@ -174,7 +174,7 @@ def test_accepting_transfer_checks_source_stock(client, world, setup, stub_ml):
 # ----------------------------------------------------------------- supersede
 
 
-def test_new_run_supersedes_undecided_recommendations(client, world, setup, stub_ml):
+def test_new_run_supersedes_pending_but_keeps_modified(client, world, setup, stub_ml):
     med = setup
     stub_ml.proposals = [purchase(med, world, qty=20), transfer(med, world, qty=10), purchase(med, world, qty=30)]
     first = generate(client, med, world)
@@ -185,25 +185,53 @@ def test_new_run_supersedes_undecided_recommendations(client, world, setup, stub
     stub_ml.proposals = [purchase(med, world, qty=40)]
     second = generate(client, med, world)
 
-    def status(rec_id):
-        return client.get(f"/api/v1/recommendations/{rec_id}").json()["status"]
+    def get(rec_id):
+        return client.get(f"/api/v1/recommendations/{rec_id}").json()
 
-    assert status(accepted["id"]) == "ACCEPTED"  # decided ones are kept
-    assert status(modified["id"]) == "SUPERSEDED"
-    assert status(pending["id"]) == "SUPERSEDED"
-    assert status(second[0]["id"]) == "PENDING"
-    for rid in (modified["id"], pending["id"]):
-        assert client.post(f"/api/v1/recommendations/{rid}/accept").status_code == 409
-        assert client.post(f"/api/v1/recommendations/{rid}/reject").status_code == 409
-        assert client.patch(f"/api/v1/recommendations/{rid}", json={"suggested_quantity": 15}).status_code == 409
+    assert get(accepted["id"])["status"] == "ACCEPTED"  # decided ones are kept
+    assert get(modified["id"])["status"] == "MODIFIED"  # a person's edit survives the new run
+    assert get(pending["id"])["status"] == "SUPERSEDED"
+    assert get(second[0]["id"])["status"] == "PENDING"
+    for verb in ("accept", "reject"):
+        assert client.post(f"/api/v1/recommendations/{pending['id']}/{verb}").status_code == 409
+    assert client.patch(f"/api/v1/recommendations/{pending['id']}", json={"suggested_quantity": 15}).status_code == 409
+
+    # Each shows the other as an alternative from another run.
+    alt_old = get(modified["id"])["alternatives"]
+    alt_new = get(second[0]["id"])["alternatives"]
+    assert [(a["id"], a["is_newer"]) for a in alt_old] == [(second[0]["id"], True)]
+    assert [(a["id"], a["is_newer"], a["status"]) for a in alt_new] == [(modified["id"], False, "MODIFIED")]
+    assert get(accepted["id"])["alternatives"] == []  # decided: nothing to choose
 
     listed = {r["id"] for r in client.get("/api/v1/recommendations").json()}
-    assert listed == {accepted["id"], second[0]["id"]}
-    superseded = client.get("/api/v1/recommendations", params={"status": "SUPERSEDED"}).json()
-    assert {r["id"] for r in superseded} == {modified["id"], pending["id"]}
+    assert listed == {accepted["id"], modified["id"], second[0]["id"]}
     dash = client.get("/api/v1/dashboard/summary").json()
-    assert dash["pending_purchase_recommendations"] == 1 and dash["pending_transfer_recommendations"] == 0
-    assert [r["id"] for r in dash["pending_recommendations"]] == [second[0]["id"]]
+    assert dash["pending_purchase_recommendations"] == 1 and dash["pending_transfer_recommendations"] == 1
+
+    # A third run keeps the modified one and replaces only the pending one.
+    stub_ml.proposals = [purchase(med, world, qty=45)]
+    third = generate(client, med, world)
+    assert get(second[0]["id"])["status"] == "SUPERSEDED" and get(modified["id"])["status"] == "MODIFIED"
+
+    # Accepting the edited one settles the newer alternative in the same transaction.
+    assert client.post(f"/api/v1/recommendations/{modified['id']}/accept").status_code == 200
+    newest = get(third[0]["id"])
+    assert newest["status"] == "SUPERSEDED" and f"#{modified['id']}" in newest["decision_note"]
+    assert {r["id"] for r in client.get("/api/v1/recommendations", params={"open_only": True}).json()} == set()
+
+
+def test_accepting_newer_proposal_supersedes_edited_one_but_not_same_run(client, world, setup, stub_ml):
+    med = setup
+    stub_ml.proposals = [purchase(med, world, qty=20)]
+    old = generate(client, med, world)[0]
+    client.patch(f"/api/v1/recommendations/{old['id']}", json={"suggested_quantity": 25})
+    stub_ml.proposals = [transfer(med, world, qty=10), purchase(med, world, qty=30)]
+    new_transfer, new_purchase = generate(client, med, world)
+
+    assert client.post(f"/api/v1/recommendations/{new_purchase['id']}/accept").status_code == 200
+    status = lambda rid: client.get(f"/api/v1/recommendations/{rid}").json()["status"]  # noqa: E731
+    assert status(old["id"]) == "SUPERSEDED"  # the alternative from another run
+    assert status(new_transfer["id"]) == "PENDING"  # same run: complements the purchase, stays
 
 
 def test_other_locations_are_not_superseded(client, world, setup, stub_ml):

@@ -9,7 +9,7 @@ import {
   fmtDate, fmtDateTime, fmtNum, label, useLoad,
 } from "../components/ui";
 import { LastAutomaticRefresh } from "../components/RefreshAll";
-import { AcceptForm, ModifyForm, RejectForm, SuggestedActions, alertLink, recommendationLink } from "./Alerts";
+import { AcceptForm, Alternatives, ModifyForm, RejectForm, SuggestedActions, alertLink, recommendationLink } from "./Alerts";
 
 type Lookups = ReturnType<typeof useLookups>;
 
@@ -224,6 +224,7 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
                           For: {r.related_alerts.map((x) => x.title).join("; ")}
                         </div>
                       )}
+                      <Alternatives rec={r} />
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <Button small onClick={() => setDecision({ kind: "accept", rec: r })}>Accept</Button>

@@ -271,6 +271,7 @@ export interface Recommendation {
   created_at: string;
   purchase_order_id: number | null;
   related_alerts: AlertBrief[];
+  alternatives: { id: number; status: RecStatus; recommendation_type: RecType; suggested_quantity: number; generated_at: string; is_newer: boolean }[];
 }
 export interface AttentionCounts {
   open_alerts: number;

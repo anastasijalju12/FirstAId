@@ -40,6 +40,11 @@ class RecommendationRead(BaseModel):
     related_alerts: list[AlertBrief] = Field(
         default_factory=list, description="Unresolved alerts for this resource at the destination location."
     )
+    alternatives: list["AlternativeBrief"] = Field(
+        default_factory=list,
+        description="Undecided recommendations of OTHER runs for the same resource and destination (e.g. an edited "
+        "older proposal and a newer one). Accepting one supersedes the others.",
+    )
 
     @classmethod
     def from_model(cls, r: Recommendation, purchase_order_id: int | None = None) -> "RecommendationRead":
@@ -115,3 +120,15 @@ class OptimizeResult(BaseModel):
     is_simulated: bool
     recommendations: list[RecommendationRead]
     alerts: list[AlertRead]
+
+
+class AlternativeBrief(BaseModel):
+    id: int
+    status: RecommendationStatus
+    recommendation_type: RecommendationType
+    suggested_quantity: int
+    generated_at: datetime
+    is_newer: bool
+
+
+RecommendationRead.model_rebuild()

@@ -189,6 +189,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   e.g. database down) is retried on the next checks, at most 3 attempts per day; a RUNNING row left by a crashed
   process is treated as failed, because nobody holds the lock. Tests switch the loop off (DAILY_REFRESH_ENABLED=false)
   and drive the job directly.
-- **open question** The supersede rule replaces undecided proposals, including MODIFIED ones, so the daily run
-  replaces a recommendation a user edited but did not accept yet. Kept as specified; asked the user whether MODIFIED
-  recommendations should survive automatic runs.
+- **decision (coordinator, on my question)** A new run (single, refresh-all or daily) supersedes only PENDING
+  proposals for that resource + destination. MODIFIED ones carry a person's edit and survive; the API lists the
+  undecided proposals of other runs for the same pair as `alternatives` (UI: "Newer proposal: #N" / "Edited earlier
+  proposal: #M"). Accepting one supersedes the undecided proposals of OTHER runs for that pair in the same transaction;
+  proposals of the same run (e.g. a transfer plus a purchase for the rest) complement each other and stay.

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import Alert, Recommendation
 from app.models.enums import AlertStatus, RecommendationStatus
 from app.schemas.alerts import AlertBrief, AlertRead, RecommendationBrief
-from app.schemas.recommendations import RecommendationRead
+from app.schemas.recommendations import AlternativeBrief, RecommendationRead
 
 OPEN_ACTIONS = (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED, RecommendationStatus.ACCEPTED)
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
@@ -59,8 +59,34 @@ def link_recommendations(db: Session, recs: list[RecommendationRead]) -> list[Re
         by_pair.setdefault((a.resource_id, a.location_id), []).append(AlertBrief(
             id=a.id, alert_type=a.alert_type, severity=a.severity, status=a.status, title=a.title,
         ))
+    undecided = db.scalars(
+        select(Recommendation).where(
+            tuple_(Recommendation.resource_id, Recommendation.destination_location_id).in_(pairs),
+            Recommendation.status.in_((RecommendationStatus.PENDING, RecommendationStatus.MODIFIED)),
+        ).order_by(Recommendation.generated_at.desc(), Recommendation.id.desc())
+    ).all()
+    open_by_pair: dict[tuple[int, int], list[Recommendation]] = {}
+    for u in undecided:
+        open_by_pair.setdefault((u.resource_id, u.destination_location_id), []).append(u)
+
+    def alternatives(r: RecommendationRead) -> list[AlternativeBrief]:
+        if r.status not in (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED):
+            return []
+        return [
+            AlternativeBrief(
+                id=o.id, status=o.status, recommendation_type=o.recommendation_type,
+                suggested_quantity=o.suggested_quantity, generated_at=o.generated_at,
+                is_newer=(o.generated_at, o.id) > (r.generated_at, r.id),
+            )
+            for o in open_by_pair.get((r.resource_id, r.destination_location_id), [])
+            if o.request_id != r.request_id
+        ]
+
     return [
-        r.model_copy(update={"related_alerts": by_pair.get((r.resource_id, r.destination_location_id), [])})
+        r.model_copy(update={
+            "related_alerts": by_pair.get((r.resource_id, r.destination_location_id), []),
+            "alternatives": alternatives(r),
+        })
         if r.status in OPEN_ACTIONS else r
         for r in recs
     ]

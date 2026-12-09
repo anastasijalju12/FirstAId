@@ -214,13 +214,14 @@ async def optimize(db: Session, ml: MLClient, req: OptimizeRequest, *, as_of: da
     _validate_optimization(db, request, response)
 
     is_simulated = response.model.is_simulated or ml.is_simulated or run.is_simulated
-    # A successful run replaces the still-undecided proposals of earlier runs for this resource + destination.
+    # A successful run replaces the PENDING proposals of earlier runs for this resource + destination. MODIFIED ones
+    # carry a person's edit and stay; they are shown next to the newer proposal and resolved when one is accepted.
     superseded = db.scalars(
         select(Recommendation)
         .where(
             Recommendation.resource_id == req.resource_id,
             Recommendation.destination_location_id == req.location_id,
-            Recommendation.status.in_(DECIDABLE),
+            Recommendation.status == RecommendationStatus.PENDING,
         )
         .with_for_update(of=Recommendation)
     ).all()
@@ -386,6 +387,22 @@ def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResu
     rec.status = RecommendationStatus.ACCEPTED
     if data.note:
         rec.decision_note = data.note
+    # Undecided proposals for the same resource + destination from OTHER runs are alternatives to this one (e.g. an
+    # edited older proposal vs. a newer one): accepting one settles the others. Proposals of the same run (a transfer
+    # plus a purchase for the rest) complement each other and stay.
+    for other in db.scalars(
+        select(Recommendation)
+        .where(
+            Recommendation.resource_id == rec.resource_id,
+            Recommendation.destination_location_id == rec.destination_location_id,
+            Recommendation.status.in_(DECIDABLE),
+            Recommendation.request_id != rec.request_id,
+            Recommendation.id != rec.id,
+        )
+        .with_for_update(of=Recommendation)
+    ).all():
+        other.status = RecommendationStatus.SUPERSEDED
+        other.decision_note = f"Superseded: recommendation #{rec.id} for the same resource and location was accepted"
     db.commit()
     return AcceptResult(
         recommendation=get_recommendation(db, rec_id),

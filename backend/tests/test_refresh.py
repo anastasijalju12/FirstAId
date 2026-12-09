@@ -82,14 +82,22 @@ def test_manual_refresh_all(client, stocked, world, db):
     recs = client.get("/api/v1/recommendations", params={"open_only": True}).json()
     assert len(recs) == s["recommendations_created"]
 
-    # Running again supersedes the undecided proposals of the first run (same rule as "Get recommendations").
+    # Running again supersedes the PENDING proposals of the first run (same rule as "Get recommendations")...
     again = client.post("/api/v1/recommendations/refresh-all").json()
     superseded = client.get("/api/v1/recommendations", params={"status": "SUPERSEDED"}).json()
     assert len(superseded) == s["recommendations_created"]
     assert again["summary"]["recommendations_created"] == s["recommendations_created"]
+    # ...but a recommendation a person edited survives the next refresh.
+    open_now = client.get("/api/v1/recommendations", params={"open_only": True}).json()
+    edited = open_now[0]
+    assert client.patch(f"/api/v1/recommendations/{edited['id']}",
+                        json={"suggested_quantity": edited["suggested_quantity"] + 1}).status_code == 200
+    client.post("/api/v1/recommendations/refresh-all")
+    kept = client.get(f"/api/v1/recommendations/{edited['id']}").json()
+    assert kept["status"] == "MODIFIED" and kept["alternatives"] and kept["alternatives"][0]["is_newer"]
 
     st = client.get("/api/v1/recommendations/refresh-all/status").json()
-    assert st["last_run"]["id"] == again["id"] and st["last_scheduled_run"] is None and st["running"] is False
+    assert st["last_run"]["id"] == again["id"] + 1 and st["last_scheduled_run"] is None and st["running"] is False
     assert st["daily_enabled"] is False and st["next_scheduled_at"] is None  # disabled in tests
 
 
