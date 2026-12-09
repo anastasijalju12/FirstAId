@@ -2,7 +2,7 @@
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import BusinessValidationError, ConflictError, NotFoundError
+from app.core.errors import BusinessValidationError, ConflictError, NotFoundError, StaleVersionError
 from app.models import Batch, Location, Resource, Supplier
 
 
@@ -38,3 +38,10 @@ def get_batch_of_resource(db: Session, batch_id: int, resource_id: int) -> Batch
     if batch.resource_id != resource_id:
         raise BusinessValidationError(f"Batch {batch_id} does not belong to resource {resource_id}")
     return batch
+
+
+def check_version(obj, version: int | None, what: str) -> None:
+    """Optimistic locking: the client sends the version it read. None = the client did not send one (not checked;
+    a concurrent change is then still caught by the version column itself when saving)."""
+    if version is not None and obj.version != version:
+        raise StaleVersionError(f"{what} was changed by someone else in the meantime; reload and try again")

@@ -9,7 +9,7 @@ from app.models import Location, MedicalEquipment, Medicine, Organization, Resou
 from app.models.enums import ResourceCategory
 from app.schemas.locations import LocationCreate
 from app.schemas.resources import ResourceCreate, ResourceUpdate
-from app.services.lookup import get_location, get_resource
+from app.services.lookup import get_location, get_resource, check_version
 
 
 def _commit_or_conflict(db: Session, message: str) -> None:
@@ -43,7 +43,8 @@ def create_resource(db: Session, data: ResourceCreate) -> Resource:
 
 def update_resource(db: Session, resource_id: int, data: ResourceUpdate) -> Resource:
     resource = get_resource(db, resource_id)
-    changes = data.model_dump(exclude_unset=True, exclude={"medicine", "medical_equipment"})
+    check_version(resource, data.version, f"Resource '{resource.name}'")
+    changes = data.model_dump(exclude_unset=True, exclude={"medicine", "medical_equipment", "version"})
     if "code" in changes and changes["code"] != resource.code:
         if db.scalar(select(Resource.id).where(Resource.code == changes["code"])):
             raise ConflictError(f"Resource code '{changes['code']}' already exists")

@@ -30,6 +30,7 @@ class AlertBrief(BaseModel):
 
 
 class AlertRead(BaseModel):
+    version: int = 1
     id: int
     resource_id: int | None
     resource_name: str | None
@@ -55,6 +56,7 @@ class AlertRead(BaseModel):
     def from_model(cls, a: Alert) -> "AlertRead":
         return cls(
             id=a.id,
+            version=a.version,
             resource_id=a.resource_id,
             resource_name=a.resource.name if a.resource else None,
             location_id=a.location_id,
@@ -75,6 +77,7 @@ class AlertRead(BaseModel):
 
 class AlertUpdate(BaseModel):
     status: AlertStatus
+    version: int | None = Field(default=None, description="The version you read; if it changed meanwhile, 409.")
 
 
 class AlertEvaluationResult(BaseModel):

@@ -20,6 +20,9 @@ class Alert(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Optimistic locking: every UPDATE checks and bumps it; a client sending an older value gets 409.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     resource_id: Mapped[int | None] = mapped_column(ForeignKey("resources.id"), index=True)
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
     alert_type: Mapped[AlertType] = mapped_column(db_enum(AlertType, "alert_type"), index=True)

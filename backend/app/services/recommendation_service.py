@@ -39,7 +39,7 @@ from app.schemas.recommendations import (
     RecommendationUpdate,
 )
 from app.services import alert_service, forecast_service, inventory_service, links, procurement_service
-from app.services.lookup import get_location, get_resource, get_supplier
+from app.services.lookup import get_location, get_resource, get_supplier, check_version
 
 DECIDABLE = (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED)
 
@@ -332,7 +332,8 @@ _TRACKED_FIELDS = ("suggested_quantity", "supplier_id", "source_location_id", "d
 def modify(db: Session, rec_id: int, data: RecommendationUpdate) -> RecommendationRead:
     rec = _lock(db, rec_id)
     _require_decidable(rec)
-    changes = data.model_dump(exclude_unset=True)
+    check_version(rec, data.version, f"Recommendation #{rec_id}")
+    changes = data.model_dump(exclude_unset=True, exclude={"version"})
     note = changes.pop("decision_note", None)
     if rec.recommendation_type == RecommendationType.PURCHASE and changes.get("source_location_id") is not None:
         raise BusinessValidationError("source_location_id does not apply to PURCHASE recommendations")
@@ -365,6 +366,7 @@ def modify(db: Session, rec_id: int, data: RecommendationUpdate) -> Recommendati
 def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResult:
     rec = _lock(db, rec_id)
     _require_decidable(rec)
+    check_version(rec, data.version, f"Recommendation #{rec_id}")
     purchase_order = None
     if rec.recommendation_type == RecommendationType.PURCHASE:
         offer = _validate_purchase(db, rec)
@@ -416,6 +418,7 @@ def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResu
 def reject(db: Session, rec_id: int, data: RecommendationDecision) -> RecommendationRead:
     rec = _lock(db, rec_id)
     _require_decidable(rec)
+    check_version(rec, data.version, f"Recommendation #{rec_id}")
     rec.status = RecommendationStatus.REJECTED
     rec.decided_by_user_id = acting_user_id()
     if data.note:

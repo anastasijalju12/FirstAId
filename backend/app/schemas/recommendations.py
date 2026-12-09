@@ -10,6 +10,7 @@ from app.schemas.procurement import PurchaseOrderRead
 
 
 class RecommendationRead(BaseModel):
+    version: int = 1
     id: int
     resource_id: int
     resource_name: str
@@ -51,6 +52,7 @@ class RecommendationRead(BaseModel):
     def from_model(cls, r: Recommendation, purchase_order_id: int | None = None) -> "RecommendationRead":
         return cls(
             id=r.id,
+            version=r.version,
             resource_id=r.resource_id,
             resource_name=r.resource.name,
             unit=r.resource.unit,
@@ -90,10 +92,12 @@ class RecommendationUpdate(BaseModel):
     destination_location_id: int | None = None
     order_by: date | None = None
     decision_note: str | None = None
+    version: int | None = Field(default=None, description="The version you read; if it changed meanwhile, 409.")
 
 
 class RecommendationDecision(BaseModel):
     note: str | None = None
+    version: int | None = Field(default=None, description="The version you read; if it changed meanwhile, 409.")
     expected_date: date | None = Field(
         default=None, description="PURCHASE accept: expected delivery date (default: today + offer lead time)."
     )

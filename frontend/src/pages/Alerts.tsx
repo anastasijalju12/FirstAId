@@ -179,7 +179,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
   );
   const setStatus = (a: Alert, status: AlertStatus) => {
     setActionError(null);
-    api.patch(`/alerts/${a.id}`, { status }).then(() => { reload(); attentionChanged(); }).catch((e: Error) => setActionError(e.message));
+    api.patch(`/alerts/${a.id}`, { status, version: a.version }).then(() => { reload(); attentionChanged(); }).catch((e: Error) => setActionError(e.message));
   };
   const evaluate = () => {
     setActionError(null);
@@ -374,6 +374,7 @@ export function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onC
       submitLabel="Accept"
       onCancel={onCancel}
       onSubmit={() => api.post<{ purchase_order: { id: number } | null }>(`/recommendations/${rec.id}/accept`, {
+        version: rec.version,
         note: note || undefined, expected_date: purchase && expected ? expected : undefined,
       }).then((r) => onDone(r.purchase_order
         ? `Accepted: purchase order #${r.purchase_order.id} and an expected delivery were created.`
@@ -396,7 +397,7 @@ export function RejectForm({ rec, onCancel, onDone }: { rec: Recommendation; onC
     <ActionForm
       submitLabel="Reject"
       onCancel={onCancel}
-      onSubmit={() => api.post(`/recommendations/${rec.id}/reject`, { note: note || undefined }).then(() => onDone(`Recommendation #${rec.id} rejected.`))}
+      onSubmit={() => api.post(`/recommendations/${rec.id}/reject`, { version: rec.version, note: note || undefined }).then(() => onDone(`Recommendation #${rec.id} rejected.`))}
     >
       <Field label="Reason (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
     </ActionForm>
@@ -422,6 +423,7 @@ export function ModifyForm({ rec, lookups, onCancel, onDone }: {
       submitLabel="Save changes"
       onCancel={onCancel}
       onSubmit={() => api.patch(`/recommendations/${rec.id}`, {
+        version: rec.version,
         suggested_quantity: n(v.suggested_quantity),
         supplier_id: purchase ? n(v.supplier_id) : undefined,
         source_location_id: purchase ? undefined : n(v.source_location_id),

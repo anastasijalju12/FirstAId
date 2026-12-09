@@ -49,6 +49,8 @@ class ResourceCreate(BaseModel):
 class ResourceUpdate(BaseModel):
     """Fields left out are not changed. Category cannot be changed."""
 
+    version: int | None = Field(default=None, description="The version you read; if it changed meanwhile, 409.")
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     code: str | None = Field(default=None, min_length=1, max_length=64)
     unit: str | None = Field(default=None, min_length=1, max_length=32)
@@ -59,6 +61,7 @@ class ResourceUpdate(BaseModel):
 
 
 class ResourceRead(ORMModel):
+    version: int = 1
     id: int
     name: str
     code: str

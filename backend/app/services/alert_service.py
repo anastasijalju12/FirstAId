@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.context import acting_user_id
 from app.core.database import utcnow
+from app.services.lookup import check_version
 from app.core.errors import ConflictError, NotFoundError
 from app.models import Alert, Batch, ExpectedDelivery, InventoryBalance, Location, Recommendation, Resource
 from app.models.enums import (
@@ -70,6 +71,7 @@ def update_status(db: Session, alert_id: int, data: AlertUpdate) -> AlertRead:
     alert = db.scalars(select(Alert).where(Alert.id == alert_id).with_for_update(of=Alert)).one_or_none()
     if alert is None:
         raise NotFoundError(f"Alert {alert_id} not found")
+    check_version(alert, data.version, f"Alert #{alert_id}")
     allowed = {
         AlertStatus.OPEN: {AlertStatus.ACKNOWLEDGED, AlertStatus.RESOLVED},
         AlertStatus.ACKNOWLEDGED: {AlertStatus.OPEN, AlertStatus.RESOLVED},  # back to OPEN = unacknowledge

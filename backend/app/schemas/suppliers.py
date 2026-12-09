@@ -17,6 +17,7 @@ class SupplierCreate(BaseModel):
 
 
 class SupplierRead(ORMModel):
+    version: int = 1
     id: int
     name: str
     tax_id: str | None
@@ -37,6 +38,7 @@ class OfferCreate(BaseModel):
 
 class OfferRead(BaseModel):
     id: int
+    version: int = 1
     supplier_id: int
     supplier_name: str
     resource_id: int
@@ -52,6 +54,7 @@ class OfferRead(BaseModel):
     def from_model(cls, o: SupplierOffer, is_current: bool = True) -> "OfferRead":
         return cls(
             id=o.id,
+            version=o.version,
             supplier_id=o.supplier_id,
             supplier_name=o.supplier.name,
             resource_id=o.resource_id,

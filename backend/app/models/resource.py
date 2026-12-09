@@ -14,6 +14,9 @@ class Resource(Base):
     __tablename__ = "resources"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Optimistic locking: every UPDATE checks and bumps it; a client sending an older value gets 409.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(String(200), index=True)
     code: Mapped[str] = mapped_column(String(64), unique=True)
     category: Mapped[ResourceCategory] = mapped_column(db_enum(ResourceCategory, "resource_category"), index=True)

@@ -148,7 +148,7 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
   const setStatus = (alert: Alert, status: AlertStatus) => {
     setActionError(null);
     setNotice(null);
-    api.patch(`/alerts/${alert.id}`, { status }).then(refresh).catch((e: Error) => setActionError(e.message));
+    api.patch(`/alerts/${alert.id}`, { status, version: alert.version }).then(refresh).catch((e: Error) => setActionError(e.message));
   };
   const openDecision = (kind: "accept", id: number) => {
     setActionError(null);

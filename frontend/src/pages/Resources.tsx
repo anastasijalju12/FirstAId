@@ -107,7 +107,7 @@ function ResourceForm({ resource, onDone }: { resource: Resource | null; onDone:
         : { medical_equipment: { manufacturer: v.manufacturer, model: v.model, serial_number: opt(v.serial_number), capacity: opt(v.capacity), equipment_status: v.equipment_status } };
     const common = { name: v.name, code: v.code, unit: v.unit, description: opt(v.description), is_active: v.is_active === "true", ...details };
     return (resource
-      ? api.put(`/resources/${resource.id}`, common)
+      ? api.put(`/resources/${resource.id}`, { ...common, version: resource.version })
       : api.post("/resources", { ...common, category })
     ).then(onDone);
   };

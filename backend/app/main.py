@@ -3,6 +3,7 @@ import contextlib
 import logging
 from contextlib import asynccontextmanager
 
+from sqlalchemy.orm.exc import StaleDataError
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -61,6 +62,13 @@ def create_app() -> FastAPI:
             body["available"] = exc.available
         headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyAttemptsError) else None
         return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+    @app.exception_handler(StaleDataError)
+    async def stale_data_handler(_: Request, exc: StaleDataError):
+        # Two transactions changed the same row; the version column caught the second one.
+        return JSONResponse(status_code=409, content={
+            "detail": "This item was changed by someone else in the meantime; reload and try again",
+            "error": "StaleVersionError"})
 
     @app.get("/health", tags=["health"])
     def health():

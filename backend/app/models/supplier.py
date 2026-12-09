@@ -11,6 +11,9 @@ class Supplier(Base):
     __tablename__ = "suppliers"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Optimistic locking: every UPDATE checks and bumps it; a client sending an older value gets 409.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(String(200))
     tax_id: Mapped[str | None] = mapped_column(String(32), unique=True)
     email: Mapped[str | None] = mapped_column(String(200))
@@ -34,6 +37,9 @@ class SupplierOffer(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Optimistic locking: every UPDATE checks and bumps it; a client sending an older value gets 409.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
     resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"))
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))

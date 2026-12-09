@@ -23,6 +23,7 @@ export interface EquipmentDetails {
   equipment_status: "OPERATIONAL" | "MAINTENANCE" | "OUT_OF_SERVICE" | "RETIRED";
 }
 export interface Resource {
+  version: number;
   id: number;
   name: string;
   code: string;
@@ -230,6 +231,7 @@ export interface AlertBrief {
   title: string;
 }
 export interface Alert {
+  version: number;
   status_changed_by_name?: string | null;
   id: number;
   resource_id: number | null;
@@ -248,6 +250,7 @@ export interface Alert {
   suggested_actions: RecommendationBrief[];
 }
 export interface Recommendation {
+  version: number;
   decided_by_name?: string | null;
   id: number;
   resource_id: number;

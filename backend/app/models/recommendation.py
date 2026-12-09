@@ -21,6 +21,9 @@ class Recommendation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Optimistic locking: every UPDATE checks and bumps it; a client sending an older value gets 409.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"), index=True)
     destination_location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
     source_location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))

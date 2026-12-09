@@ -10,8 +10,8 @@ import { alertLink } from "./Alerts";
 /** Dashboard of a local user: their own location only (no prices, forecasts or recommendations). */
 export default function LocationDashboardPage() {
   const { data, error, loading, reload } = useLoad(() => api.get<LocationDashboard>("/dashboard/location"), []);
-  const setStatus = (id: number, status: AlertStatus) =>
-    api.patch(`/alerts/${id}`, { status }).then(() => { attentionChanged(); reload(); });
+  const setStatus = (id: number, version: number, status: AlertStatus) =>
+    api.patch(`/alerts/${id}`, { status, version }).then(() => { attentionChanged(); reload(); });
 
   return (
     <div className="space-y-4">
@@ -38,8 +38,8 @@ export default function LocationDashboardPage() {
                   <Td>{a.resource_name ?? "—"}</Td>
                   <Td><StatusBadge status={a.status} /></Td>
                   <Td className="whitespace-nowrap">
-                    {a.status === "OPEN" && <Button small variant="secondary" onClick={() => void setStatus(a.id, "ACKNOWLEDGED")}>Acknowledge</Button>}
-                    {a.status === "ACKNOWLEDGED" && <Button small variant="ghost" onClick={() => void setStatus(a.id, "OPEN")}>Unacknowledge</Button>}
+                    {a.status === "OPEN" && <Button small variant="secondary" onClick={() => void setStatus(a.id, a.version, "ACKNOWLEDGED")}>Acknowledge</Button>}
+                    {a.status === "ACKNOWLEDGED" && <Button small variant="ghost" onClick={() => void setStatus(a.id, a.version, "OPEN")}>Unacknowledge</Button>}
                   </Td>
                 </tr>
               ))}
