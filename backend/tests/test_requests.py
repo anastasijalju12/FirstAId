@@ -86,6 +86,16 @@ def test_reject_cancel_scope_and_versions(client, world, setup):
     assert client.post(f"/api/v1/order-requests/{req2['id']}/cancel", json={"version": req2["version"]}).status_code == 403
     r = nurse.post(f"/api/v1/order-requests/{req2['id']}/cancel", json={"version": req2["version"]})
     assert r.status_code == 200 and r.json()["status"] == "CANCELLED"
+    # Admins: the "new request" notice is marked read, and a "cancelled" notice arrives (same link).
+    link = f"/requests?id={req2['id']}"
+    for admin in (client, setup["admin2"]):
+        items = admin.get("/api/v1/notifications").json()
+        new = [n for n in items if n["type"] == "ORDER_REQUEST" and n["link"] == link]
+        cancelled = [n for n in items if n["type"] == "REQUEST_CANCELLED" and n["link"] == link]
+        assert len(new) == 1 and new[0]["read_at"] is not None
+        assert len(cancelled) == 1 and cancelled[0]["read_at"] is None
+        assert cancelled[0]["title"] == f"Request #{req2['id']} cancelled by Ward Nurse"
+    assert "cancelled by" not in " ".join(_titles(nurse))
     assert nurse.post(f"/api/v1/order-requests/{req2['id']}/cancel", json={"version": r.json()["version"]}).status_code == 409
 
     # Approve needs a supplier with a current offer.

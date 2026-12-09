@@ -400,6 +400,7 @@ export interface OrderRequest {
   review_note: string | null;
   purchase_order_id: number | null;
   created_at: string;
+  updated_at: string;
   version: number;
 }
 export interface AppNotification {

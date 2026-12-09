@@ -46,6 +46,16 @@ def on_new_alert(db: Session, alert: Alert) -> None:
     )
 
 
+def mark_read_by_link(db: Session, type_: NotificationType, link: str) -> int:
+    """Mark everyone's unread notifications of this type and link as read (the item no longer needs action). No commit."""
+    result = db.execute(
+        update(Notification)
+        .where(Notification.type == type_, Notification.link == link, Notification.read_at.is_(None))
+        .values(read_at=utcnow())
+    )
+    return result.rowcount or 0
+
+
 def list_for(db: Session, user_id: int, *, unread_only: bool = False, limit: int = 30) -> list[NotificationRead]:
     q = select(Notification).where(Notification.user_id == user_id)
     if unread_only:

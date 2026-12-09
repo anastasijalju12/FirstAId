@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { attentionChanged } from "../api/attention";
 import { useAuth } from "../api/auth";
@@ -21,7 +21,9 @@ export default function RequestsPage() {
   const lookups = useLookups();
   const [params, setParams] = useSearchParams();
   const focus = Number(params.get("id")) || null;
-  const [status, setStatus] = useState(isAdmin ? "SUBMITTED" : "");
+  const [status, setStatus] = useState(isAdmin && !focus ? "SUBMITTED" : "");
+  // Opened from a notification (?id=...): show that request whatever its status (it may be cancelled or decided by now).
+  useEffect(() => { if (focus) setStatus(""); }, [focus]);
   const { data, error, loading, reload } = useLoad(() => api.get<OrderRequest[]>("/order-requests", { status }), [status]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,15 +54,31 @@ export default function RequestsPage() {
               options={[{ value: "SUBMITTED", label: "Waiting for approval" }, { value: "APPROVED", label: "Approved" },
                 { value: "REJECTED", label: "Rejected" }, { value: "CANCELLED", label: "Cancelled" }]} />
           </Field>
-          {focus && <Button small variant="ghost" onClick={() => setParams({})}>Show all requests</Button>}
         </div>
+        {focus && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+            <span>Showing request #{focus} only{rows && rows.length === 0 ? " (not found)" : ""}.</span>
+            <Button small variant="secondary" onClick={() => { setParams({}); setStatus(isAdmin ? "SUBMITTED" : ""); }}>Show all requests</Button>
+          </div>
+        )}
         {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
         <ErrorBox error={actionError ?? error} />
         <Loading loading={loading && !data} />
         {rows && (
-          <Table head={["#", "Resource", "Quantity", "Location", "Needed by", "Requested", "Status", ""]} empty={rows.length === 0}>
+          <Table head={["", "#", "Resource", "Quantity", "Location", "Needed by", "Requested", "Status"]} empty={rows.length === 0}>
             {rows.map((r) => (
               <tr key={r.id}>
+                <Td className="whitespace-nowrap">
+                  {r.status === "SUBMITTED" && isAdmin && (
+                    <div className="flex flex-col items-start gap-1">
+                      <Button small onClick={() => setDialog({ kind: "approve", r })}>Approve…</Button>
+                      <Button small variant="ghost" onClick={() => setDialog({ kind: "reject", r })}>Reject…</Button>
+                    </div>
+                  )}
+                  {r.status === "SUBMITTED" && !isAdmin && r.requested_by_user_id === user?.id && (
+                    <Button small variant="ghost" onClick={() => cancel(r)}>Cancel request</Button>
+                  )}
+                </Td>
                 <Td className="text-xs text-slate-500">{r.id}</Td>
                 <Td className="min-w-48">
                   <div className="font-medium">{r.resource_name}</div>
@@ -73,19 +91,9 @@ export default function RequestsPage() {
                 <Td className="min-w-40">
                   <Badge color={STATUS_COLOR[r.status]}>{r.status === "SUBMITTED" ? "Waiting" : r.status.charAt(0) + r.status.slice(1).toLowerCase()}</Badge>
                   {r.reviewed_by_name && <div className="text-xs text-slate-500">by {r.reviewed_by_name}, {fmtDateTime(r.reviewed_at)}</div>}
+                  {r.status === "CANCELLED" && <div className="text-xs text-slate-500">by the requester, {fmtDateTime(r.updated_at)}</div>}
                   {r.purchase_order_id && <div className="text-xs text-slate-500">Purchase order #{r.purchase_order_id}</div>}
                   {r.review_note && <div className="text-xs text-slate-600">“{r.review_note}”</div>}
-                </Td>
-                <Td className="whitespace-nowrap">
-                  {r.status === "SUBMITTED" && isAdmin && (
-                    <div className="flex flex-col items-start gap-1">
-                      <Button small onClick={() => setDialog({ kind: "approve", r })}>Approve…</Button>
-                      <Button small variant="ghost" onClick={() => setDialog({ kind: "reject", r })}>Reject…</Button>
-                    </div>
-                  )}
-                  {r.status === "SUBMITTED" && !isAdmin && r.requested_by_user_id === user?.id && (
-                    <Button small variant="ghost" onClick={() => cancel(r)}>Cancel request</Button>
-                  )}
                 </Td>
               </tr>
             ))}

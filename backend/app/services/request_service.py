@@ -99,6 +99,15 @@ def cancel(db: Session, actor: Actor, request_id: int, data: PurchaseRequestCanc
         raise PermissionDeniedError("Only the person who sent the request can cancel it")
     _check_open(r, data.version)
     r.status = PurchaseRequestStatus.CANCELLED
+    # Same transaction: the admins' "new request" notices no longer need action, and they learn it was withdrawn.
+    link = f"{BOARD_LINK}?id={r.id}"
+    notification_service.mark_read_by_link(db, NotificationType.ORDER_REQUEST, link)
+    who = r.requested_by.full_name if r.requested_by else "the requester"
+    notification_service.notify(
+        db, notification_service.admin_ids(db), NotificationType.REQUEST_CANCELLED,
+        f"Request #{r.id} cancelled by {who}",
+        body=f"{r.quantity} {r.resource.unit} {r.resource.name} for {r.location.name}", link=link,
+    )
     db.commit()
     return get(db, actor, r.id)
 

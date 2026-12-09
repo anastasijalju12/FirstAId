@@ -53,6 +53,7 @@ class PurchaseRequestRead(BaseModel):
     review_note: str | None
     purchase_order_id: int | None
     created_at: datetime
+    updated_at: datetime  # for CANCELLED: when it was cancelled
     version: int
 
     @classmethod
@@ -63,5 +64,5 @@ class PurchaseRequestRead(BaseModel):
             note=r.note, status=r.status, requested_by_user_id=r.requested_by_user_id,
             requested_by_name=r.requested_by.full_name if r.requested_by else None,
             reviewed_by_name=r.reviewed_by.full_name if r.reviewed_by else None, reviewed_at=r.reviewed_at,
-            review_note=r.review_note, purchase_order_id=r.purchase_order_id, created_at=r.created_at, version=r.version,
+            review_note=r.review_note, purchase_order_id=r.purchase_order_id, created_at=r.created_at, updated_at=r.updated_at, version=r.version,
         )
