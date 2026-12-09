@@ -1,4 +1,5 @@
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
+import { useAttention } from "./api/attention";
 import AlertsPage from "./pages/Alerts";
 import Dashboard from "./pages/Dashboard";
 import ForecastsPage from "./pages/Forecasts";
@@ -18,6 +19,15 @@ const NAV = [
 export default function App() {
   return (
     <BrowserRouter>
+      <Shell />
+    </BrowserRouter>
+  );
+}
+
+function Shell() {
+  const attention = useAttention();
+  return (
+    <>
       <div className="flex min-h-screen">
         <aside className="w-60 shrink-0 border-r border-slate-200 bg-white">
           <div className="px-5 py-5">
@@ -36,7 +46,19 @@ export default function App() {
                   }`
                 }
               >
-                {n.label}
+                <span className="flex items-center justify-between gap-2">
+                  {n.label}
+                  {n.to === "/alerts" && attention && attention.total > 0 && (
+                    <span
+                      title={`${attention.open_alerts} open alert(s), ${attention.pending_recommendations} recommendation(s) waiting for a decision`}
+                      className={`min-w-5 rounded-full px-1.5 text-center text-xs font-semibold text-white ${
+                        attention.urgent_open_alerts > 0 ? "bg-red-600" : "bg-amber-500"
+                      }`}
+                    >
+                      {attention.total}
+                    </span>
+                  )}
+                </span>
               </NavLink>
             ))}
           </nav>
@@ -53,6 +75,6 @@ export default function App() {
           </Routes>
         </main>
       </div>
-    </BrowserRouter>
+    </>
   );
 }

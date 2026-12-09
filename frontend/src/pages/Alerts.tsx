@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { attentionChanged } from "../api/attention";
 import { useLookups } from "../api/lookups";
 import type { Alert, AlertBrief, AlertStatus, OperationResult, Recommendation, RecommendationBrief, RecStatus } from "../api/types";
 import {
@@ -86,7 +87,7 @@ function FocusBanner({ what, onClear }: { what: string; onClear: () => void }) {
   );
 }
 
-function SuggestedActions({ actions, onAccept }: { actions: RecommendationBrief[]; onAccept: (id: number) => void }) {
+export function SuggestedActions({ actions, onAccept }: { actions: RecommendationBrief[]; onAccept: (id: number) => void }) {
   if (actions.length === 0) return null;
   return (
     <div className="mt-1.5 space-y-1">
@@ -141,12 +142,12 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
   );
   const setStatus = (a: Alert, status: AlertStatus) => {
     setActionError(null);
-    api.patch(`/alerts/${a.id}`, { status }).then(reload).catch((e: Error) => setActionError(e.message));
+    api.patch(`/alerts/${a.id}`, { status }).then(() => { reload(); attentionChanged(); }).catch((e: Error) => setActionError(e.message));
   };
   const evaluate = () => {
     setActionError(null);
     api.post<{ created: number; resolved: number; open_total: number }>("/alerts/evaluate")
-      .then((r) => { setNotice(`Re-checked: ${r.created} new, ${r.resolved} resolved automatically, ${r.open_total} open in total.`); reload(); })
+      .then((r) => { attentionChanged(); setNotice(`Re-checked: ${r.created} new, ${r.resolved} resolved automatically, ${r.open_total} open in total.`); reload(); })
       .catch((e: Error) => setActionError(e.message));
   };
   const openAccept = (id: number) => {
@@ -206,7 +207,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
       )}
       {accepting && (
         <Modal title={`Accept recommendation #${accepting.id}`} onClose={() => setAccepting(null)}>
-          <AcceptForm rec={accepting} onCancel={() => setAccepting(null)} onDone={(m) => { setAccepting(null); setNotice(m); reload(); }} />
+          <AcceptForm rec={accepting} onCancel={() => setAccepting(null)} onDone={(m) => { setAccepting(null); setNotice(m); reload(); attentionChanged(); }} />
         </Modal>
       )}
     </Card>
@@ -230,7 +231,7 @@ function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; 
     }),
     [f],
   );
-  const done = (msg: string) => { setDialog(null); setNotice(msg); reload(); };
+  const done = (msg: string) => { setDialog(null); setNotice(msg); reload(); attentionChanged(); };
   const rows = data && focus ? data.filter((r) => r.id === focus) : data;
 
   return (
@@ -325,7 +326,7 @@ function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; 
   );
 }
 
-function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
+export function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
   const [note, setNote] = useState("");
   const [expected, setExpected] = useState("");
   const purchase = rec.recommendation_type === "PURCHASE";
@@ -350,7 +351,7 @@ function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: 
   );
 }
 
-function RejectForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
+export function RejectForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: () => void; onDone: (m: string) => void }) {
   const [note, setNote] = useState("");
   return (
     <ActionForm
@@ -363,7 +364,7 @@ function RejectForm({ rec, onCancel, onDone }: { rec: Recommendation; onCancel: 
   );
 }
 
-function ModifyForm({ rec, lookups, onCancel, onDone }: {
+export function ModifyForm({ rec, lookups, onCancel, onDone }: {
   rec: Recommendation; lookups: Lookups; onCancel: () => void; onDone: (m: string) => void;
 }) {
   const purchase = rec.recommendation_type === "PURCHASE";

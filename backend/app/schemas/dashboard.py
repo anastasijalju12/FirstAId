@@ -24,6 +24,16 @@ class ShortageRisk(BaseModel):
     alert_id: int
 
 
+class AttentionCounts(BaseModel):
+    """What waits for a person: drives the "Needs attention" section and the navigation badge."""
+
+    open_alerts: int  # status OPEN (acknowledging an alert takes it off this count)
+    urgent_open_alerts: int  # OPEN and CRITICAL or HIGH
+    acknowledged_alerts: int
+    pending_recommendations: int  # PENDING or MODIFIED: waiting for a decision
+    total: int  # open_alerts + pending_recommendations
+
+
 class DashboardSummary(BaseModel):
     active_resources: int
     by_category: list[CategoryStock]
@@ -40,6 +50,7 @@ class DashboardSummary(BaseModel):
     shortage_risks: list[ShortageRisk]
     expiring_soon: list[ExpiringItem]
     recent_movements: list[MovementRead]
-    recent_alerts: list[AlertRead]
+    attention: AttentionCounts
+    recent_alerts: list[AlertRead]  # unresolved: OPEN before ACKNOWLEDGED, then by severity, newest first
     pending_recommendations: list[RecommendationRead]
     latest_forecasts: list[ForecastRun]

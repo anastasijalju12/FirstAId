@@ -104,7 +104,8 @@ The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_cl
 4. **Recommendations.** "Get recommendations" sends the forecast, stock, batches, supplier offers and other locations' stock to the optimizer and stores its PURCHASE or TRANSFER suggestions. A new run supersedes undecided older suggestions for the same resource and location.
 5. **Decision.** Accepting a PURCHASE creates a purchase order and an expected delivery, but stock changes only when the delivery is received. Accepting a TRANSFER changes nothing until the transfer is carried out.
 6. **Alerts.** Rule alerts (low stock, expiring soon, delayed delivery) are re-evaluated after every change; "Re-check alerts now" re-evaluates them on demand for conditions caused only by time passing. ML alerts come from optimization runs. An alert and an open recommendation for the same resource at the same location are linked: the alert lists it as a "Suggested action" (with Accept), the recommendation lists the alert as "Related alert".
-7. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
+7. **Needs attention.** The dashboard starts with open alerts and recommendations waiting for a decision, with their actions in place; the badge on "Alerts & Recommendations" counts open alerts plus undecided recommendations.
+8. **Suppliers and offers** are entered by hand. Removing them is a soft delete: they leave lists, pickers and planning but stay in the history (a supplier can be restored; a removed offer is replaced by entering a new one).
 
 Design choices and their reasons are in `docs/DECISIONS.md`.
 

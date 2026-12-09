@@ -272,6 +272,13 @@ export interface Recommendation {
   purchase_order_id: number | null;
   related_alerts: AlertBrief[];
 }
+export interface AttentionCounts {
+  open_alerts: number;
+  urgent_open_alerts: number;
+  acknowledged_alerts: number;
+  pending_recommendations: number;
+  total: number;
+}
 export interface DashboardSummary {
   active_resources: number;
   by_category: { category: Category; active_resources: number; total_quantity: number; total_available: number }[];
@@ -296,6 +303,7 @@ export interface DashboardSummary {
   }[];
   expiring_soon: ExpiringItem[];
   recent_movements: Movement[];
+  attention: AttentionCounts;
   recent_alerts: Alert[];
   pending_recommendations: Recommendation[];
   latest_forecasts: ForecastRun[];

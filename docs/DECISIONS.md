@@ -166,3 +166,10 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   their own when the alert is resolved or the proposal decided or superseded. Each list is linked with one bulk query.
 - **UI** "Re-check rules" is now "Re-check alerts now" with a tooltip; the Alerts page has a collapsible "How alerts
   and recommendations work" panel; `/alerts?tab=…&id=N` shows a single alert or recommendation (used by the links).
+- **UI** The dashboard opens with "Needs attention": unresolved alerts (OPEN before ACKNOWLEDGED, then by severity,
+  newest first; up to 20) with Acknowledge / Resolve and the linked suggested actions, and recommendations waiting
+  for a decision (PENDING / MODIFIED; up to 20) with Accept / Modify / Reject in the same dialogs as the Alerts page.
+  The navigation item "Alerts & Recommendations" shows a badge = OPEN alerts + recommendations waiting for a decision
+  (red when an open alert is critical or high, amber otherwise), from `GET /dashboard/attention`; it refreshes on
+  navigation, after each action and every 60 s. Acknowledging an alert takes it off the badge but keeps it listed
+  until resolved — "acknowledged" means "someone is on it".

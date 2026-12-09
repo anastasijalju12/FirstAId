@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -18,6 +18,7 @@ from app.models import (
 )
 from app.models.enums import (
     OPEN_DELIVERY_STATUSES,
+    AlertSeverity,
     AlertStatus,
     AlertType,
     PurchaseOrderStatus,
@@ -25,8 +26,9 @@ from app.models.enums import (
     RecommendationType,
     ResourceCategory,
 )
-from app.schemas.dashboard import CategoryStock, DashboardSummary, ShortageRisk
-from app.services import alert_service, forecast_service, inventory_service, recommendation_service
+from app.schemas.alerts import AlertRead
+from app.schemas.dashboard import AttentionCounts, CategoryStock, DashboardSummary, ShortageRisk
+from app.services import forecast_service, inventory_service, links, recommendation_service
 
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
 OPEN_PO = (PurchaseOrderStatus.ORDERED, PurchaseOrderStatus.PARTIALLY_RECEIVED)
@@ -119,8 +121,7 @@ def summary(db: Session) -> DashboardSummary:
             )
         )
 
-    recent_alerts, _ = alert_service.list_alerts(db, unresolved_only=True, limit=10)
-    pending_recs, _ = recommendation_service.list_recommendations(db, open_only=True, limit=10)
+    pending_recs, _ = recommendation_service.list_recommendations(db, open_only=True, limit=20)
     movements, _ = inventory_service.list_movements(db, limit=10)
 
     return DashboardSummary(
@@ -143,7 +144,50 @@ def summary(db: Session) -> DashboardSummary:
         shortage_risks=risks,
         expiring_soon=inventory_service.list_expiring(db, days=settings.expiry_warning_days, limit=10),
         recent_movements=movements,
-        recent_alerts=recent_alerts,
+        attention=attention(db),
+        recent_alerts=alerts_needing_attention(db),
         pending_recommendations=pending_recs,
         latest_forecasts=forecast_service.latest_runs(db, limit=6),
+    )
+
+
+SEVERITY_ORDER = case(
+    (Alert.severity == AlertSeverity.CRITICAL, 0),
+    (Alert.severity == AlertSeverity.HIGH, 1),
+    (Alert.severity == AlertSeverity.MEDIUM, 2),
+    else_=3,
+)
+
+
+def alerts_needing_attention(db: Session, limit: int = 20) -> list[AlertRead]:
+    """Unresolved alerts, OPEN before ACKNOWLEDGED, most severe first, then newest - with suggested actions."""
+    rows = db.scalars(
+        select(Alert)
+        .where(Alert.status.in_((AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)))
+        .order_by(case((Alert.status == AlertStatus.OPEN, 0), else_=1), SEVERITY_ORDER,
+                  Alert.created_at.desc(), Alert.id.desc())
+        .limit(limit)
+    ).all()
+    return links.link_alerts(db, [AlertRead.from_model(a) for a in rows])
+
+
+def attention(db: Session) -> AttentionCounts:
+    counts = dict(db.execute(select(Alert.status, func.count(Alert.id)).group_by(Alert.status)).all())
+    urgent = db.scalar(
+        select(func.count(Alert.id)).where(
+            Alert.status == AlertStatus.OPEN, Alert.severity.in_((AlertSeverity.CRITICAL, AlertSeverity.HIGH))
+        )
+    ) or 0
+    pending = db.scalar(
+        select(func.count(Recommendation.id)).where(
+            Recommendation.status.in_((RecommendationStatus.PENDING, RecommendationStatus.MODIFIED))
+        )
+    ) or 0
+    open_alerts = counts.get(AlertStatus.OPEN, 0)
+    return AttentionCounts(
+        open_alerts=open_alerts,
+        urgent_open_alerts=urgent,
+        acknowledged_alerts=counts.get(AlertStatus.ACKNOWLEDGED, 0),
+        pending_recommendations=pending,
+        total=open_alerts + pending,
     )

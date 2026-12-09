@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   Bar, BarChart, CartesianGrid, ErrorBar, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import { attentionChanged } from "../api/attention";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
 import type { Recommendation, ResourceForecastView } from "../api/types";
@@ -50,7 +51,7 @@ export default function ForecastsPage() {
       : api.post<{ recommendations: Recommendation[] }>("/recommendations/generate", {
         resource_id: Number(resourceId), location_id: Number(locationId), regenerate_forecast: true,
       }).then((r) => setRecs(r.recommendations));
-    call.then(reload).catch((e: Error) => setActionError(e.message)).finally(() => setBusy(null));
+    call.then(() => { reload(); attentionChanged(); }).catch((e: Error) => setActionError(e.message)).finally(() => setBusy(null));
   };
 
   const resource = lookups.resources.find((r) => String(r.id) === resourceId);
