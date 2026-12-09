@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "./auth";
 import { api } from "./client";
 import type { Location, Resource, Supplier } from "./types";
 
@@ -8,11 +9,13 @@ export function useLookups() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [version, setVersion] = useState(0);
+  const { isAdmin } = useAuth();
   useEffect(() => {
     api.get<Resource[]>("/resources", { limit: 500 }).then(setResources).catch(() => setResources([]));
+    // A local user gets only their own location; suppliers are admin-only.
     api.get<Location[]>("/locations").then(setLocations).catch(() => setLocations([]));
-    api.get<Supplier[]>("/suppliers").then(setSuppliers).catch(() => setSuppliers([]));
-  }, [version]);
+    if (isAdmin) api.get<Supplier[]>("/suppliers").then(setSuppliers).catch(() => setSuppliers([]));
+  }, [version, isAdmin]);
   return {
     resources,
     locations,

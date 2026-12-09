@@ -1,3 +1,4 @@
+import { useAuth } from "../api/auth";
 import { Fragment, useState } from "react";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
@@ -17,6 +18,7 @@ const CATEGORY_OPTIONS = [
 
 export default function InventoryPage() {
   const lookups = useLookups();
+  const { isAdmin } = useAuth();
   const [tab, setTab] = useState<Tab>("stock");
   const [action, setAction] = useState<Action>(null);
   const [version, setVersion] = useState(0);
@@ -33,9 +35,9 @@ export default function InventoryPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold text-slate-900">Inventory</h1>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setAction("receipt")}>Record receipt</Button>
-          <Button variant="secondary" onClick={() => setAction("consumption")}>Record consumption</Button>
-          <Button variant="secondary" onClick={() => setAction("transfer")}>Transfer</Button>
+          {isAdmin && <Button onClick={() => setAction("receipt")}>Record receipt</Button>}
+          <Button variant={isAdmin ? "secondary" : "primary"} onClick={() => setAction("consumption")}>Record consumption</Button>
+          {isAdmin && <Button variant="secondary" onClick={() => setAction("transfer")}>Transfer</Button>}
           <Button variant="secondary" onClick={() => setAction("adjustment")}>Adjustment</Button>
         </div>
       </div>
@@ -225,7 +227,7 @@ function MovementTable({ lookups, version }: { lookups: Lookups; version: number
       <div className="mt-3" />
       <ErrorBox error={error} />
       {data && (
-        <Table head={["When", "Type", "Resource", "Batch", "Location", "Qty", "Reference", "Note"]} empty={data.length === 0}>
+        <Table head={["When", "Type", "Resource", "Batch", "Location", "Qty", "Reference", "Note", "By"]} empty={data.length === 0}>
           {data.map((m) => (
             <tr key={m.id}>
               <Td className="whitespace-nowrap text-slate-500">{fmtDateTime(m.created_at)}</Td>
@@ -236,6 +238,7 @@ function MovementTable({ lookups, version }: { lookups: Lookups; version: number
               <Td className={m.quantity < 0 ? "text-red-700" : "text-emerald-700"}>{m.quantity > 0 ? "+" : ""}{fmtNum(m.quantity)}</Td>
               <Td className="text-xs text-slate-500">{m.reference_type ? `${label(m.reference_type)}${m.reference_id ? ` #${m.reference_id}` : ""}` : ""}{m.document_number ? ` ${m.document_number}` : ""}</Td>
               <Td className="text-xs text-slate-500">{m.note}</Td>
+              <Td className="whitespace-nowrap text-xs text-slate-500">{m.created_by_name ?? "—"}</Td>
             </tr>
           ))}
         </Table>
@@ -344,8 +347,13 @@ function ReceiptForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: Operat
   );
 }
 
+/** A local user has exactly one location: preselect it. */
+function ownLocation(lookups: Lookups): Record<string, string> {
+  return lookups.locations.length === 1 ? { location_id: String(lookups.locations[0].id) } : {};
+}
+
 function ConsumptionForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: OperationResult) => void }) {
-  const [v, setV] = useState<Record<string, string>>({ consumption_date: today() });
+  const [v, setV] = useState<Record<string, string>>({ consumption_date: today(), ...ownLocation(lookups) });
   const s = (k: string) => (e: { target: { value: string } } | string) => setV((o) => ({ ...o, [k]: typeof e === "string" ? e : e.target.value }));
   return (
     <ActionForm
@@ -400,7 +408,7 @@ export function TransferForm({ lookups, onDone, initial }: {
 }
 
 function AdjustmentForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: OperationResult) => void }) {
-  const [v, setV] = useState<Record<string, string>>({});
+  const [v, setV] = useState<Record<string, string>>(ownLocation(lookups));
   const s = (k: string) => (e: { target: { value: string } } | string) => setV((o) => ({ ...o, [k]: typeof e === "string" ? e : e.target.value }));
   const batched = usesBatches(lookups.resources, v.resource_id ?? "");
   return (

@@ -94,6 +94,7 @@ export interface ResourceSummary {
   locations: LocationTotal[];
 }
 export interface Movement {
+  created_by_name?: string | null;
   id: number;
   resource_id: number;
   resource_name: string;
@@ -138,6 +139,7 @@ export interface Offer {
   is_current: boolean;
 }
 export interface Delivery {
+  received_by_name?: string | null;
   id: number;
   supplier_id: number;
   supplier_name: string;
@@ -158,6 +160,7 @@ export interface Delivery {
   note: string | null;
 }
 export interface PurchaseOrder {
+  created_by_name?: string | null;
   id: number;
   supplier_id: number;
   supplier_name: string;
@@ -227,6 +230,7 @@ export interface AlertBrief {
   title: string;
 }
 export interface Alert {
+  status_changed_by_name?: string | null;
   id: number;
   resource_id: number | null;
   resource_name: string | null;
@@ -244,6 +248,7 @@ export interface Alert {
   suggested_actions: RecommendationBrief[];
 }
 export interface Recommendation {
+  decided_by_name?: string | null;
   id: number;
   resource_id: number;
   resource_name: string;
@@ -339,4 +344,36 @@ export interface RefreshStatus {
   running: boolean;
   last_scheduled_run: JobRun | null;
   last_run: JobRun | null;
+}
+export type Role = "ADMIN" | "LOCAL_USER";
+export interface Me {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  location_id: number | null;
+  location_name: string | null;
+}
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  location_id: number | null;
+  location_name: string | null;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+  version: number;
+}
+export interface LocationDashboard {
+  location_id: number;
+  location_name: string;
+  attention: AttentionCounts;
+  resources_in_stock: number;
+  total_stock_quantity: number;
+  alerts: Alert[];
+  open_deliveries: Delivery[];
+  expiring_soon: ExpiringItem[];
+  recent_movements: Movement[];
 }

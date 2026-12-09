@@ -1,3 +1,4 @@
+import { useAuth } from "../api/auth";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -50,9 +51,21 @@ export default function ProcurementPage() {
   );
 }
 
+/** Deliveries page of a local user: only deliveries to their own location, receive only. */
+export function DeliveriesPage() {
+  const lookups = useLookups();
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold text-slate-900">Deliveries</h1>
+      <DeliveriesTab lookups={lookups} />
+    </div>
+  );
+}
+
 // -------------------------------------------------------------- deliveries
 
 function DeliveriesTab({ lookups }: { lookups: Lookups }) {
+  const { isAdmin } = useAuth();
   const [f, setF] = useState<Values>({ status: "OPEN" });
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "receive"; d: Delivery } | null>(null);
@@ -72,15 +85,15 @@ function DeliveriesTab({ lookups }: { lookups: Lookups }) {
   const done = (msg: string) => { setDialog(null); setNotice(msg); reload(); };
 
   return (
-    <Card title="Expected deliveries" actions={<Button small onClick={() => setDialog({ kind: "new" })}>New expected delivery</Button>}>
-      <div className="mb-3 grid gap-3 md:grid-cols-4">
+    <Card title="Expected deliveries" actions={isAdmin && <Button small onClick={() => setDialog({ kind: "new" })}>New expected delivery</Button>}>
+      <div className={`mb-3 grid gap-3 ${isAdmin ? "md:grid-cols-4" : "md:grid-cols-2"}`}>
         <Field label="Status">
           <Select value={f.status} onChange={set("status")} placeholder="All"
             options={[{ value: "OPEN", label: "Open (not received / cancelled)" }, ...["PENDING", "IN_TRANSIT", "DELAYED", "RECEIVED", "CANCELLED"].map((s) => ({ value: s, label: label(s) }))]} />
         </Field>
-        <Field label="Supplier"><Select value={f.supplier_id} onChange={set("supplier_id")} placeholder="All" options={lookups.supplierOptions} /></Field>
+        {isAdmin && <Field label="Supplier"><Select value={f.supplier_id} onChange={set("supplier_id")} placeholder="All" options={lookups.supplierOptions} /></Field>}
         <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
-        <Field label="Destination"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
+        {isAdmin && <Field label="Destination"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>}
       </div>
       {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox error={actionError ?? error} />
@@ -109,7 +122,7 @@ function DeliveriesTab({ lookups }: { lookups: Lookups }) {
                   {open && (
                     <div className="flex flex-col items-start gap-1">
                       <Button small onClick={() => setDialog({ kind: "receive", d })}>Receive</Button>
-                      <select
+                      {isAdmin && <select
                         aria-label="Change status"
                         className="rounded border border-slate-300 px-1 py-0.5 text-xs"
                         value=""
@@ -117,7 +130,7 @@ function DeliveriesTab({ lookups }: { lookups: Lookups }) {
                       >
                         <option value="">Set status…</option>
                         {NEXT_STATUS[d.status].map((s) => <option key={s} value={s}>{label(s)}</option>)}
-                      </select>
+                      </select>}
                     </div>
                   )}
                 </Td>
@@ -172,6 +185,7 @@ function ReceiveForm({ lookups, d, onCancel, onDone }: {
   const [v, setV] = useState<Values>({ received_quantity: String(d.quantity) });
   const s = setter(setV);
   const medicine = isMedicine(lookups, d.resource_id);
+  const { isAdmin } = useAuth();
   return (
     <ActionForm
       submitLabel="Record receipt"
@@ -189,7 +203,7 @@ function ReceiveForm({ lookups, d, onCancel, onDone }: {
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label={`Received quantity (${d.unit})`}><Input required type="number" min={1} value={v.received_quantity ?? ""} onChange={s("received_quantity")} /></Field>
-        <Field label="Unit cost (optional)" hint="Default: the purchase order price."><Input type="number" min={0} step="0.01" value={v.unit_cost ?? ""} onChange={s("unit_cost")} /></Field>
+        {isAdmin && <Field label="Unit cost (optional)" hint="Default: the purchase order price."><Input type="number" min={0} step="0.01" value={v.unit_cost ?? ""} onChange={s("unit_cost")} /></Field>}
       </div>
       {medicine && (
         <div className="grid grid-cols-2 gap-3">

@@ -1,3 +1,4 @@
+import { useAuth } from "../api/auth";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -25,6 +26,19 @@ export default function AlertsPage() {
   const tab = (params.get("tab") as Tab) ?? "alerts";
   const focus = Number(params.get("id")) || null;
   const lookups = useLookups();
+  const { isAdmin } = useAuth();
+  if (!isAdmin) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-xl font-semibold text-slate-900">Alerts</h1>
+        <p className="text-sm text-slate-600">
+          Alerts for your location. Acknowledge one to show you have seen it; an administrator resolves it or it is resolved
+          automatically when the condition is gone (e.g. stock was replenished). Need an order? Send an order request.
+        </p>
+        <AlertsTab lookups={lookups} focus={focus} clearFocus={() => setParams({ tab: "alerts" })} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold text-slate-900">Alerts and recommendations</h1>
@@ -154,6 +168,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
   const [f, setF] = useState<Record<string, string>>({ status: "UNRESOLVED" });
   const set = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const [actionError, setActionError] = useState<string | null>(null);
+  const { isAdmin } = useAuth();
   const { data, error, loading, reload } = useLoad(
     () => api.get<Alert[]>("/alerts", {
       status: f.status === "UNRESOLVED" ? undefined : f.status,
@@ -181,7 +196,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
   return (
     <Card
       title="Alerts"
-      actions={
+      actions={isAdmin &&
         <Button variant="secondary" small onClick={evaluate}
           title="Alerts are checked automatically after every change. This re-evaluates the time-based rules now, e.g. a batch that has entered the expiry window or a delivery that became overdue since the last change.">
           Re-check alerts now
@@ -196,7 +211,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
         <Field label="Type"><Select value={f.alert_type} onChange={set("alert_type")} placeholder="All" options={opts(ALERT_TYPES)} /></Field>
         <Field label="Severity"><Select value={f.severity} onChange={set("severity")} placeholder="All" options={opts(SEVERITIES)} /></Field>
         <Field label="Resource"><Select value={f.resource_id} onChange={set("resource_id")} placeholder="All" options={lookups.resourceOptions} /></Field>
-        <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>
+        {isAdmin && <Field label="Location"><Select value={f.location_id} onChange={set("location_id")} placeholder="All" options={lookups.locationOptions} /></Field>}
       </div>
       {focus && <FocusBanner what={`alert #${focus}`} onClear={clearFocus} />}
       {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
@@ -220,7 +235,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
                 <div className="flex flex-col items-start gap-1">
                   {a.status === "OPEN" && <Button small variant="secondary" onClick={() => setStatus(a, "ACKNOWLEDGED")}>Acknowledge</Button>}
                   {a.status === "ACKNOWLEDGED" && <Button small variant="secondary" onClick={() => setStatus(a, "OPEN")}>Unacknowledge</Button>}
-                  {a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}
+                  {isAdmin && a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}
                 </div>
               </Td>
             </tr>

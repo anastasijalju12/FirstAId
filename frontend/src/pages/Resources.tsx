@@ -1,3 +1,4 @@
+import { useAuth } from "../api/auth";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { Category, Resource } from "../api/types";
@@ -8,6 +9,7 @@ import {
 const EQUIPMENT_STATUS = ["OPERATIONAL", "MAINTENANCE", "OUT_OF_SERVICE", "RETIRED"];
 
 export default function ResourcesPage() {
+  const { isAdmin } = useAuth();
   const [category, setCategory] = useState("");
   const [name, setName] = useState("");
   const [active, setActive] = useState("true");
@@ -29,8 +31,8 @@ export default function ResourcesPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-slate-900">Resources</h1>
-        <Button onClick={() => setEditing("new")}>New resource</Button>
+        <h1 className="text-xl font-semibold text-slate-900">{isAdmin ? "Resources" : "Catalog"}</h1>
+        {isAdmin && <Button onClick={() => setEditing("new")}>New resource</Button>}
       </div>
       <Card>
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
@@ -55,10 +57,12 @@ export default function ResourcesPage() {
                 </Td>
                 <Td>{r.is_active ? <Badge color="green">Active</Badge> : <Badge>Inactive</Badge>}</Td>
                 <Td className="whitespace-nowrap text-right">
+                  {isAdmin && <>
                   <Button small variant="ghost" onClick={() => setEditing(r)}>Edit</Button>
                   {r.is_active
                     ? <Button small variant="danger" onClick={() => deactivate(r)}>Deactivate</Button>
                     : <Button small variant="secondary" onClick={() => activate(r)}>Activate</Button>}
+                  </>}
                 </Td>
               </tr>
             ))}

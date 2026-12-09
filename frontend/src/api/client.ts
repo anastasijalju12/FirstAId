@@ -24,14 +24,24 @@ function describe(body: unknown, status: number): string {
   return `Request failed (HTTP ${status})`;
 }
 
+/** Fired when the session cookie is missing or expired; the app then shows the login page. */
+export const UNAUTHORIZED_EVENT = "firstaid:unauthorized";
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
+    credentials: "same-origin", // the session is an httpOnly cookie
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!res.ok) throw new ApiError(res.status, describe(data, res.status));
   return data as T;
 }
