@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import { useAttention } from "./api/attention";
 import { AuthProvider, useAuth } from "./api/auth";
+import { NotificationBell } from "./components/NotificationBell";
 import AlertsPage from "./pages/Alerts";
 import Dashboard from "./pages/Dashboard";
 import ForecastsPage from "./pages/Forecasts";
@@ -9,24 +10,27 @@ import InventoryPage from "./pages/Inventory";
 import LocationDashboardPage from "./pages/LocationDashboard";
 import LoginPage from "./pages/Login";
 import ProcurementPage, { DeliveriesPage } from "./pages/Procurement";
+import RequestsPage from "./pages/Requests";
 import ResourcesPage from "./pages/Resources";
 import UsersPage from "./pages/Users";
 
-type NavItem = { to: string; label: string; badge?: boolean };
+type NavItem = { to: string; label: string; badge?: "alerts" | "requests" };
 
 const ADMIN_NAV: NavItem[] = [
   { to: "/", label: "Dashboard" },
   { to: "/inventory", label: "Inventory" },
   { to: "/resources", label: "Resources" },
   { to: "/forecasts", label: "Forecasts" },
-  { to: "/alerts", label: "Alerts & Recommendations", badge: true },
+  { to: "/alerts", label: "Alerts & Recommendations", badge: "alerts" },
+  { to: "/requests", label: "Order requests", badge: "requests" },
   { to: "/procurement", label: "Suppliers & Procurement" },
   { to: "/users", label: "Users" },
 ];
 const LOCAL_NAV: NavItem[] = [
   { to: "/", label: "Dashboard" },
   { to: "/inventory", label: "Inventory" },
-  { to: "/alerts", label: "Alerts", badge: true },
+  { to: "/alerts", label: "Alerts", badge: "alerts" },
+  { to: "/requests", label: "Order requests" },
   { to: "/deliveries", label: "Deliveries" },
   { to: "/resources", label: "Catalog" },
 ];
@@ -60,9 +64,12 @@ function Shell() {
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="px-5 py-5">
-          <div className="text-lg font-bold text-slate-900">FirstAId</div>
-          <div className="text-xs text-slate-500">Medical resource planning</div>
+        <div className="flex items-start justify-between gap-2 px-5 py-5">
+          <div>
+            <div className="text-lg font-bold text-slate-900">FirstAId</div>
+            <div className="text-xs text-slate-500">Medical resource planning</div>
+          </div>
+          <NotificationBell />
         </div>
         <nav className="flex flex-col gap-0.5 px-3">
           {nav.map((n) => (
@@ -78,7 +85,13 @@ function Shell() {
             >
               <span className="flex items-center justify-between gap-2">
                 {n.label}
-                {n.badge && attention && attention.total > 0 && (
+                {n.badge === "requests" && attention && attention.submitted_requests > 0 && (
+                  <span title={`${attention.submitted_requests} request(s) waiting for approval`}
+                    className="min-w-5 rounded-full bg-amber-500 px-1.5 text-center text-xs font-semibold text-white">
+                    {attention.submitted_requests}
+                  </span>
+                )}
+                {n.badge === "alerts" && attention && attention.total > 0 && (
                   <span
                     title={isAdmin
                       ? `${attention.open_alerts} open alert(s), ${attention.pending_recommendations} recommendation(s) waiting for a decision`
@@ -110,6 +123,7 @@ function Shell() {
           <Route path="/resources" element={<ResourcesPage />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/deliveries" element={<DeliveriesPage />} />
+          <Route path="/requests" element={<RequestsPage />} />
           <Route path="/forecasts" element={<AdminOnly><ForecastsPage /></AdminOnly>} />
           <Route path="/procurement" element={<AdminOnly><ProcurementPage /></AdminOnly>} />
           <Route path="/users" element={<AdminOnly><UsersPage /></AdminOnly>} />

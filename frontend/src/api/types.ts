@@ -284,6 +284,7 @@ export interface AttentionCounts {
   acknowledged_alerts: number;
   pending_recommendations: number;
   total: number;
+  submitted_requests: number;
 }
 export interface DashboardSummary {
   active_resources: number;
@@ -376,4 +377,34 @@ export interface LocationDashboard {
   open_deliveries: Delivery[];
   expiring_soon: ExpiringItem[];
   recent_movements: Movement[];
+}
+export type RequestStatus = "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
+export interface OrderRequest {
+  id: number;
+  location_id: number;
+  location_name: string;
+  resource_id: number;
+  resource_name: string;
+  unit: string;
+  quantity: number;
+  needed_by: string | null;
+  note: string | null;
+  status: RequestStatus;
+  requested_by_user_id: number | null;
+  requested_by_name: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  purchase_order_id: number | null;
+  created_at: string;
+  version: number;
+}
+export interface AppNotification {
+  id: number;
+  type: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  created_at: string;
+  read_at: string | null;
 }

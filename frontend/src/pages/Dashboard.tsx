@@ -168,6 +168,9 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
             {" · "}{a.pending_recommendations} recommendation{a.pending_recommendations === 1 ? "" : "s"} to decide
             {a.acknowledged_alerts > 0 && ` · ${a.acknowledged_alerts} acknowledged`}
           </span>}
+          {a.submitted_requests > 0 && <Link to="/requests" className="ml-2 text-sm font-normal text-amber-800 hover:underline">
+            · {a.submitted_requests} order request{a.submitted_requests === 1 ? "" : "s"} to approve →
+          </Link>}
         </h2>
         <Link className="text-sm text-blue-700" to="/alerts">All alerts and recommendations →</Link>
       </div>
