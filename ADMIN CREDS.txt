@@ -1,0 +1,4 @@
+admin@firstaid.example
+
+SEED_DEMO_ADMIN_PASSWORD=LmoScwRmojiYsJLG
+SEED_DEMO_LOCAL_PASSWORD=PbXL-8-RUlgcPKDM
