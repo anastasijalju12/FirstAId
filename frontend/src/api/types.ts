@@ -231,6 +231,7 @@ export interface AlertBrief {
   title: string;
 }
 export interface Alert {
+  open_request_id?: number | null;
   version: number;
   status_changed_by_name?: string | null;
   id: number;
@@ -399,6 +400,7 @@ export interface OrderRequest {
   reviewed_at: string | null;
   review_note: string | null;
   purchase_order_id: number | null;
+  alert_id: number | null;
   created_at: string;
   updated_at: string;
   version: number;

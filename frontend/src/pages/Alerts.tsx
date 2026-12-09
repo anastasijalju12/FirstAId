@@ -1,4 +1,5 @@
 import { useAuth } from "../api/auth";
+import { RequestOrderFromAlert } from "./Requests";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -233,6 +234,7 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
               <Td className="whitespace-nowrap text-xs text-slate-500">{fmtDateTime(a.created_at)}</Td>
               <Td className="whitespace-nowrap">
                 <div className="flex flex-col items-start gap-1">
+                  {!isAdmin && <RequestOrderFromAlert alert={a} onDone={reload} />}
                   {a.status === "OPEN" && <Button small variant="secondary" onClick={() => setStatus(a, "ACKNOWLEDGED")}>Acknowledge</Button>}
                   {a.status === "ACKNOWLEDGED" && <Button small variant="secondary" onClick={() => setStatus(a, "OPEN")}>Unacknowledge</Button>}
                   {isAdmin && a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}

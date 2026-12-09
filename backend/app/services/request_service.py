@@ -3,6 +3,7 @@
 Every state change locks the request row (SELECT ... FOR UPDATE) and checks status and version inside the same
 transaction, so two admins approving at the same moment produce exactly one purchase order."""
 
+from datetime import date
 from typing import Protocol
 
 from sqlalchemy import select
@@ -10,12 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.core.database import utcnow
 from app.core.errors import BusinessValidationError, ConflictError, NotFoundError, PermissionDeniedError, StaleVersionError
-from app.models import PurchaseRequest
-from app.models.enums import NotificationType, PurchaseRequestStatus
+from app.models import Alert, PurchaseRequest, Recommendation
+from app.models.enums import NotificationType, PurchaseRequestStatus, RecommendationStatus
 from app.schemas.requests import (
-    PurchaseRequestApprove, PurchaseRequestCancel, PurchaseRequestCreate, PurchaseRequestRead, PurchaseRequestReject,
+    OrderRequestTemplate, PurchaseRequestApprove, PurchaseRequestCancel, PurchaseRequestCreate, PurchaseRequestRead,
+    PurchaseRequestReject,
 )
-from app.services import notification_service, procurement_service
+from app.services import inventory_service, notification_service, procurement_service
 from app.services.lookup import get_location, get_resource
 
 
@@ -59,8 +61,14 @@ def create(db: Session, actor: Actor, data: PurchaseRequestCreate) -> PurchaseRe
         location_id = actor.location_id
     location = get_location(db, location_id)
     resource = get_resource(db, data.resource_id, require_active=True)
+    if data.alert_id is not None:
+        alert = db.get(Alert, data.alert_id)
+        if alert is None or alert.location_id != location.id:
+            raise NotFoundError(f"Alert {data.alert_id} not found")
+        if alert.resource_id != resource.id:
+            raise BusinessValidationError("The alert is about a different resource")
     r = PurchaseRequest(location_id=location.id, resource_id=resource.id, quantity=data.quantity,
-                        needed_by=data.needed_by, note=data.note)
+                        needed_by=data.needed_by, note=data.note, alert_id=data.alert_id)
     db.add(r)
     db.flush()
     notification_service.notify(
@@ -70,6 +78,49 @@ def create(db: Session, actor: Actor, data: PurchaseRequestCreate) -> PurchaseRe
     )
     db.commit()
     return get(db, actor, r.id)
+
+
+def template(db: Session, actor: Actor, alert_id: int) -> OrderRequestTemplate:
+    """Prefill an order request from an alert. Quantity: the open recommendation's for this resource and location,
+    otherwise safety stock minus usable stock, otherwise left for the user."""
+    alert = db.get(Alert, alert_id)
+    if alert is None or (not actor.is_admin and alert.location_id != actor.location_id):
+        raise NotFoundError(f"Alert {alert_id} not found")
+    if alert.resource_id is None or alert.location_id is None:
+        raise BusinessValidationError("This alert is not about a resource at a location")
+    existing = db.scalar(
+        select(PurchaseRequest.id).where(
+            PurchaseRequest.resource_id == alert.resource_id, PurchaseRequest.location_id == alert.location_id,
+            PurchaseRequest.status == PurchaseRequestStatus.SUBMITTED,
+        ).order_by(PurchaseRequest.id).limit(1)
+    )
+    pair = (Recommendation.resource_id == alert.resource_id, Recommendation.destination_location_id == alert.location_id)
+    rec = db.scalars(
+        select(Recommendation).where(
+            *pair, Recommendation.status.in_((RecommendationStatus.PENDING, RecommendationStatus.MODIFIED))
+        ).order_by(Recommendation.created_at.desc(), Recommendation.id.desc()).limit(1)
+    ).first()
+    quantity, basis, needed_by = None, None, None
+    if rec is not None:
+        quantity, basis, needed_by = rec.suggested_quantity, "recommendation", rec.order_by
+    else:
+        safety = db.scalar(
+            select(Recommendation.safety_stock).where(
+                *pair, Recommendation.safety_stock.is_not(None),
+                Recommendation.status.not_in((RecommendationStatus.REJECTED, RecommendationStatus.SUPERSEDED)),
+            ).order_by(Recommendation.created_at.desc(), Recommendation.id.desc()).limit(1)
+        )
+        if safety is not None:
+            available = inventory_service.usable_available_by_location(db, alert.resource_id, date.today()).get(
+                alert.location_id, 0)
+            if safety - available > 0:
+                quantity, basis = safety - available, "safety_stock"
+    return OrderRequestTemplate(
+        alert_id=alert.id, alert_title=alert.title, resource_id=alert.resource_id, resource_name=alert.resource.name,
+        unit=alert.resource.unit, location_id=alert.location_id, location_name=alert.location.name,
+        quantity=quantity, quantity_basis=basis, needed_by=needed_by,
+        note=f"From alert #{alert.id}: {alert.title}"[:2000], existing_request_id=existing,
+    )
 
 
 def get(db: Session, actor: Actor, request_id: int) -> PurchaseRequestRead:

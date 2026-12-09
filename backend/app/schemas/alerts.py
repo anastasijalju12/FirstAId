@@ -31,6 +31,7 @@ class AlertBrief(BaseModel):
 
 class AlertRead(BaseModel):
     version: int = 1
+    open_request_id: int | None = None  # an order request for this resource here is waiting for approval
     id: int
     resource_id: int | None
     resource_name: str | None

@@ -163,3 +163,80 @@ def test_notifications_for_alerts_and_read_state(client, world, setup):
     assert other.post(f"/api/v1/notifications/{n['id']}/read").status_code == 404  # not theirs
     assert nurse.post("/api/v1/notifications/read-all").json() == {"unread": 0}
     assert nurse.get("/api/v1/notifications/unread-count").json()["unread"] == 0
+
+
+def _alert_and_rec(world, med_id, *, rec_status=None, safety=None, qty=60):
+    """An alert at the ward and (optionally) a recommendation for the same resource there."""
+    from datetime import date, datetime, timedelta, timezone
+
+    from app.core.database import get_sessionmaker
+    from app.models import Alert, Recommendation
+    from app.models.enums import AlertSeverity, AlertStatus, AlertType, RecommendationStatus, RecommendationType
+
+    with get_sessionmaker()() as s:
+        a = Alert(alert_type=AlertType.LOW_STOCK, severity=AlertSeverity.HIGH, status=AlertStatus.OPEN,
+                  title="Paracetamol low at Ward A", fingerprint=f"tmpl-{rec_status}-{safety}", resource_id=med_id,
+                  location_id=world["ward"])
+        s.add(a)
+        if rec_status is not None:
+            s.add(Recommendation(
+                resource_id=med_id, destination_location_id=world["ward"], supplier_id=world["supplier"],
+                recommendation_type=RecommendationType.PURCHASE, suggested_quantity=qty, safety_stock=safety,
+                order_by=date.today() + timedelta(days=3), status=RecommendationStatus(rec_status),
+                model_name="test", model_version="1", is_simulated=True, request_id=f"req-{rec_status}",
+                generated_at=datetime.now(timezone.utc)))
+        s.commit()
+        return a.id
+
+
+def test_order_request_template_from_alert(client, world, setup):
+    nurse, other, med = setup["nurse"], setup["other"], setup["med"]
+    # No recommendation: quantity left to the user.
+    bare = _alert_and_rec(world, med["id"])
+    t = nurse.get("/api/v1/order-requests/template", params={"alert_id": bare}).json()
+    assert t["quantity"] is None and t["quantity_basis"] is None and t["existing_request_id"] is None
+    assert t["note"] == f"From alert #{bare}: Paracetamol low at Ward A" and t["location_id"] == world["ward"]
+    assert "unit_price" not in t and "supplier_id" not in t  # no prices or suppliers for local users
+    assert other.get("/api/v1/order-requests/template", params={"alert_id": bare}).status_code == 404
+
+    # A rejected recommendation still provides the safety stock: safety 25 - usable 0 = 25.
+    with_safety = _alert_and_rec(world, med["id"], rec_status="REJECTED", safety=25)
+    t = nurse.get("/api/v1/order-requests/template", params={"alert_id": with_safety}).json()
+    assert (t["quantity"], t["quantity_basis"]) == (None, None)  # rejected ones do not count
+    alert_id = _alert_and_rec(world, med["id"], rec_status="PENDING", safety=25, qty=60)
+    t = nurse.get("/api/v1/order-requests/template", params={"alert_id": alert_id}).json()
+    assert (t["quantity"], t["quantity_basis"]) == (60, "recommendation") and t["needed_by"]
+
+    # Sending it links the request to the alert; the alert then shows the open request.
+    r = nurse.post("/api/v1/order-requests", json={"resource_id": med["id"], "quantity": t["quantity"],
+                                                   "needed_by": t["needed_by"], "note": t["note"], "alert_id": alert_id})
+    assert r.status_code == 201 and r.json()["alert_id"] == alert_id
+    shown = next(a for a in nurse.get("/api/v1/alerts").json() if a["id"] == alert_id)
+    assert shown["open_request_id"] == r.json()["id"]
+    assert nurse.get("/api/v1/order-requests/template", params={"alert_id": alert_id}).json()["existing_request_id"] == r.json()["id"]
+    # An alert of another resource cannot be attached.
+    from tests.helpers import create_equipment
+
+    eq = create_equipment(client)
+    bad = nurse.post("/api/v1/order-requests", json={"resource_id": eq["id"], "quantity": 1, "alert_id": alert_id})
+    assert bad.status_code == 422
+
+
+def test_template_falls_back_to_safety_stock(client, world, setup):
+    nurse, med = setup["nurse"], setup["med"]
+    from datetime import date, datetime, timezone
+
+    from app.core.database import get_sessionmaker
+    from app.models import Recommendation
+    from app.models.enums import RecommendationStatus, RecommendationType
+
+    alert_id = _alert_and_rec(world, med["id"])
+    with get_sessionmaker()() as s:  # an accepted (already ordered) one: no proposal left, but its safety stock counts
+        s.add(Recommendation(
+            resource_id=med["id"], destination_location_id=world["ward"], supplier_id=world["supplier"],
+            recommendation_type=RecommendationType.PURCHASE, suggested_quantity=5, safety_stock=25,
+            order_by=date.today(), status=RecommendationStatus.ACCEPTED, model_name="t", model_version="1",
+            is_simulated=True, request_id="acc", generated_at=datetime.now(timezone.utc)))
+        s.commit()
+    t = nurse.get("/api/v1/order-requests/template", params={"alert_id": alert_id}).json()
+    assert (t["quantity"], t["quantity_basis"]) == (25, "safety_stock")

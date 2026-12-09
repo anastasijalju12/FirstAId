@@ -4,7 +4,8 @@ from app.api.auth import CurrentUser, require_admin
 from app.api.deps import DB
 from app.models.enums import PurchaseRequestStatus
 from app.schemas.requests import (
-    PurchaseRequestApprove, PurchaseRequestCancel, PurchaseRequestCreate, PurchaseRequestRead, PurchaseRequestReject,
+    OrderRequestTemplate, PurchaseRequestApprove, PurchaseRequestCancel, PurchaseRequestCreate, PurchaseRequestRead,
+    PurchaseRequestReject,
 )
 from app.services import request_service
 
@@ -21,6 +22,13 @@ def list_requests(db: DB, user: CurrentUser, status_: PurchaseRequestStatus | No
 def create_request(data: PurchaseRequestCreate, db: DB, user: CurrentUser):
     """Ask an admin to order something. Admins are notified."""
     return request_service.create(db, user, data)
+
+
+@router.get("/template", response_model=OrderRequestTemplate)
+def request_template(alert_id: int, db: DB, user: CurrentUser):
+    """A prefilled order request for an alert at the user's location (resource, suggested quantity, note).
+    `existing_request_id` is set when a request for that resource there is already waiting."""
+    return request_service.template(db, user, alert_id)
 
 
 @router.get("/{request_id}", response_model=PurchaseRequestRead)

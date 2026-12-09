@@ -8,8 +8,8 @@ proposal for the same place, and links disappear by themselves when the alert is
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
-from app.models import Alert, Recommendation
-from app.models.enums import AlertStatus, RecommendationStatus
+from app.models import Alert, PurchaseRequest, Recommendation
+from app.models.enums import AlertStatus, PurchaseRequestStatus, RecommendationStatus
 from app.schemas.alerts import AlertBrief, AlertRead, RecommendationBrief
 from app.schemas.recommendations import AlternativeBrief, RecommendationRead
 
@@ -38,8 +38,18 @@ def link_alerts(db: Session, alerts: list[AlertRead]) -> list[AlertRead]:
             source_location_name=r.source_location.name if r.source_location else None,
             is_simulated=r.is_simulated,
         ))
+    open_requests = {
+        (rid, lid): req_id
+        for req_id, rid, lid in db.execute(
+            select(PurchaseRequest.id, PurchaseRequest.resource_id, PurchaseRequest.location_id)
+            .where(tuple_(PurchaseRequest.resource_id, PurchaseRequest.location_id).in_(pairs),
+                   PurchaseRequest.status == PurchaseRequestStatus.SUBMITTED)
+            .order_by(PurchaseRequest.id)
+        ).all()
+    }
     return [
-        a.model_copy(update={"suggested_actions": by_pair.get((a.resource_id, a.location_id), [])})
+        a.model_copy(update={"suggested_actions": by_pair.get((a.resource_id, a.location_id), []),
+                             "open_request_id": open_requests.get((a.resource_id, a.location_id))})
         if a.status in UNRESOLVED else a
         for a in alerts
     ]

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { attentionChanged } from "../api/attention";
 import { useAuth } from "../api/auth";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
-import type { Offer, OrderRequest } from "../api/types";
+import type { Alert, Offer, OrderRequest } from "../api/types";
+import { alertLink } from "./Alerts";
 import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, Table, Td, fmtDate, fmtDateTime, fmtNum,
   today, useLoad,
@@ -93,6 +94,7 @@ export default function RequestsPage() {
                   {r.reviewed_by_name && <div className="text-xs text-slate-500">by {r.reviewed_by_name}, {fmtDateTime(r.reviewed_at)}</div>}
                   {r.status === "CANCELLED" && <div className="text-xs text-slate-500">by the requester, {fmtDateTime(r.updated_at)}</div>}
                   {r.purchase_order_id && <div className="text-xs text-slate-500">Purchase order #{r.purchase_order_id}</div>}
+                  {r.alert_id && <Link to={alertLink(r.alert_id)} className="block text-xs text-blue-700 hover:underline">From alert #{r.alert_id}</Link>}
                   {r.review_note && <div className="text-xs text-slate-600">“{r.review_note}”</div>}
                 </Td>
               </tr>
@@ -120,18 +122,81 @@ export default function RequestsPage() {
   );
 }
 
-function RequestForm({ lookups, onCancel, onDone }: { lookups: Lookups; onCancel: () => void; onDone: (r: OrderRequest) => void }) {
-  const [v, setV] = useState<Record<string, string>>({});
+interface RequestTemplate {
+  alert_id: number;
+  alert_title: string;
+  resource_id: number;
+  resource_name: string;
+  unit: string;
+  location_name: string;
+  quantity: number | null;
+  quantity_basis: "recommendation" | "safety_stock" | null;
+  needed_by: string | null;
+  note: string;
+  existing_request_id: number | null;
+}
+
+const ORDERABLE_ALERTS = new Set(["LOW_STOCK", "PREDICTED_SHORTAGE", "EXPIRING_SOON", "DEMAND_SPIKE", "SUPPLIER_DELAY", "INSUFFICIENT_CAPACITY"]);
+
+/** Local users: "Request order" on an alert opens an order request prefilled from it. If a request for that
+ * resource is already waiting, a link to it is shown instead. */
+export function RequestOrderFromAlert({ alert, onDone }: { alert: Alert; onDone?: (r: OrderRequest) => void }) {
+  const [template, setTemplate] = useState<RequestTemplate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<OrderRequest | null>(null);
+  const waiting = sent?.id ?? alert.open_request_id ?? template?.existing_request_id ?? null;
+  if (!alert.resource_id || !alert.location_id || alert.status === "RESOLVED" || !ORDERABLE_ALERTS.has(alert.alert_type)) return null;
+  if (waiting) {
+    return <Link to={`/requests?id=${waiting}`} className="text-xs font-medium text-amber-800 hover:underline">Request #{waiting} waiting for approval →</Link>;
+  }
+  const open = () => {
+    setError(null);
+    api.get<RequestTemplate>("/order-requests/template", { alert_id: alert.id }).then(setTemplate).catch((e: Error) => setError(e.message));
+  };
+  return (
+    <>
+      <Button small variant="secondary" onClick={open}>Request order…</Button>
+      {error && <div className="text-xs text-red-700">{error}</div>}
+      {template && !template.existing_request_id && (
+        <Modal title="Order request from an alert" onClose={() => setTemplate(null)}>
+          <RequestForm template={template} onCancel={() => setTemplate(null)}
+            onDone={(r) => { setTemplate(null); setSent(r); attentionChanged(); onDone?.(r); }} />
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function RequestForm({ lookups, template, onCancel, onDone }: {
+  lookups?: Lookups; template?: RequestTemplate; onCancel: () => void; onDone: (r: OrderRequest) => void;
+}) {
+  const [v, setV] = useState<Record<string, string>>(template ? {
+    resource_id: String(template.resource_id), quantity: template.quantity ? String(template.quantity) : "",
+    needed_by: template.needed_by ?? "", note: template.note,
+  } : {});
   const s = (k: string) => (e: { target: { value: string } } | string) => setV((o) => ({ ...o, [k]: typeof e === "string" ? e : e.target.value }));
   return (
     <ActionForm submitLabel="Send request" onCancel={onCancel}
       onSubmit={() => api.post<OrderRequest>("/order-requests", {
         resource_id: Number(v.resource_id), quantity: Number(v.quantity), needed_by: v.needed_by || undefined, note: v.note || undefined,
+        alert_id: template?.alert_id,
       }).then(onDone)}>
-      <Field label="Resource"><Select required value={v.resource_id} onChange={s("resource_id")} placeholder="Choose…"
-        options={lookups.resources.filter((r) => r.is_active).map((r) => ({ value: r.id, label: `${r.name} (${r.unit})` }))} /></Field>
+      {template ? (
+        <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          <div><b>{template.resource_name}</b> for {template.location_name}</div>
+          <div className="text-xs text-slate-500">Alert #{template.alert_id}: {template.alert_title}</div>
+        </div>
+      ) : (
+        <Field label="Resource"><Select required value={v.resource_id} onChange={s("resource_id")} placeholder="Choose…"
+          options={(lookups?.resources ?? []).filter((r) => r.is_active).map((r) => ({ value: r.id, label: `${r.name} (${r.unit})` }))} /></Field>
+      )}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Quantity"><Input required type="number" min={1} value={v.quantity ?? ""} onChange={s("quantity")} /></Field>
+        <Field label={template ? `Quantity (${template.unit})` : "Quantity"} hint={
+          template?.quantity_basis === "recommendation" ? "Suggested by the latest planning run for your location."
+            : template?.quantity_basis === "safety_stock" ? "Enough to get back to the safety stock."
+              : template ? "No suggestion available: enter the quantity you need." : undefined}>
+          <Input required type="number" min={1} value={v.quantity ?? ""} onChange={s("quantity")} />
+        </Field>
         <Field label="Needed by (optional)"><Input type="date" min={today()} value={v.needed_by ?? ""} onChange={s("needed_by")} /></Field>
       </div>
       <Field label="Note (optional)"><Input value={v.note ?? ""} onChange={s("note")} placeholder="Why, or anything the administrator should know" /></Field>

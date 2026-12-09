@@ -1,5 +1,5 @@
 import { useAuth } from "../api/auth";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
 import type { Balance, Category, ExpiringItem, Movement, OperationResult, Resource, ResourceSummary } from "../api/types";
@@ -79,7 +79,7 @@ function Filters({ lookups, f, set, withSearch = true, searchPlaceholder = "Sear
     <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {withSearch && <Input placeholder={searchPlaceholder} value={f.search ?? ""} onChange={(e) => set("search", e.target.value)} />}
       <Select value={f.category} onChange={(v) => set("category", v)} options={CATEGORY_OPTIONS} placeholder="All categories" />
-      <Select value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} placeholder="All locations" />
+      <LocationFilter value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} />
       <Select value={f.resource_id} onChange={(v) => set("resource_id", v)} options={lookups.resourceOptions} placeholder="All resources" />
     </div>
   );
@@ -119,6 +119,7 @@ function ResourceTotals({ f, version, onShowBatches }: {
   f: Record<string, string>; version: number; onShowBatches: (resourceId: number) => void;
 }) {
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const { isAdmin } = useAuth();
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const { data, error, loading } = useLoad(
     () => api.get<ResourceSummary[]>("/inventory/summary", { location_id: f.location_id, category: f.category, resource_id: f.resource_id, search: f.search }),
@@ -175,7 +176,7 @@ function ResourceTotals({ f, version, onShowBatches }: {
           ))}
         </Table>
       )}
-      <p className="mt-2 text-xs text-slate-500">Usable = available stock without expired batches. Totals cover all locations unless a location is selected.</p>
+      <p className="mt-2 text-xs text-slate-500">Usable = available stock without expired batches.{isAdmin ? " Totals cover all locations unless a location is selected." : ""}</p>
     </>
   );
 }
@@ -220,7 +221,7 @@ function MovementTable({ lookups, version }: { lookups: Lookups; version: number
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Select value={f.movement_type} onChange={(v) => set("movement_type", v)} placeholder="All movement types"
           options={["RECEIPT", "CONSUMPTION", "TRANSFER_IN", "TRANSFER_OUT", "ADJUSTMENT", "RETURN"].map((t) => ({ value: t, label: label(t) }))} />
-        <Select value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} placeholder="All locations" />
+        <LocationFilter value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} />
         <Select value={f.resource_id} onChange={(v) => set("resource_id", v)} options={lookups.resourceOptions} placeholder="All resources" />
         <Input type="date" value={f.date_from ?? ""} onChange={(e) => set("date_from", e.target.value)} title="From date" />
       </div>
@@ -256,7 +257,7 @@ function ExpiringTable({ lookups, version }: { lookups: Lookups; version: number
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Select value={days} onChange={setDays} options={[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `Expiring within ${d} days` }))} />
         <Select value={f.category} onChange={(v) => set("category", v)} options={CATEGORY_OPTIONS} placeholder="All categories" />
-        <Select value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} placeholder="All locations" />
+        <LocationFilter value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} />
       </div>
       <ErrorBox error={error} />
       {data && (
@@ -329,7 +330,7 @@ function ReceiptForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: Operat
       }).then(onDone)}
     >
       <Field label="Resource"><Select required value={v.resource_id} onChange={s("resource_id")} options={lookups.resourceOptions.filter((o) => lookups.resources.find((r) => r.id === o.value)?.is_active)} placeholder="Choose…" /></Field>
-      <Field label="Location"><Select required value={v.location_id} onChange={s("location_id")} options={lookups.locationOptions} placeholder="Choose…" /></Field>
+      <LocationField value={v.location_id} onChange={s("location_id")} lookups={lookups} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Quantity"><Input required type="number" min={1} value={v.quantity ?? ""} onChange={s("quantity")} /></Field>
         <Field label="Unit cost (optional)"><Input type="number" min={0} step="0.01" value={v.unit_cost ?? ""} onChange={s("unit_cost")} /></Field>
@@ -364,7 +365,7 @@ function ConsumptionForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: Op
       }).then(onDone)}
     >
       <Field label="Resource"><Select required value={v.resource_id} onChange={s("resource_id")} options={lookups.resourceOptions} placeholder="Choose…" /></Field>
-      <Field label="Location"><Select required value={v.location_id} onChange={s("location_id")} options={lookups.locationOptions} placeholder="Choose…" /></Field>
+      <LocationField value={v.location_id} onChange={s("location_id")} lookups={lookups} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Quantity"><Input required type="number" min={1} value={v.quantity ?? ""} onChange={s("quantity")} /></Field>
         <Field label="Date"><Input type="date" max={today()} value={v.consumption_date ?? ""} onChange={s("consumption_date")} /></Field>
@@ -420,10 +421,30 @@ function AdjustmentForm({ lookups, onDone }: { lookups: Lookups; onDone: (r: Ope
       }).then(onDone)}
     >
       <Field label="Resource"><Select required value={v.resource_id} onChange={s("resource_id")} options={lookups.resourceOptions} placeholder="Choose…" /></Field>
-      <Field label="Location"><Select required value={v.location_id} onChange={s("location_id")} options={lookups.locationOptions} placeholder="Choose…" /></Field>
+      <LocationField value={v.location_id} onChange={s("location_id")} lookups={lookups} />
       {batched && <Field label="Batch"><BatchSelect resourceId={v.resource_id ?? ""} locationId={v.location_id ?? ""} value={v.batch_id ?? ""} onChange={s("batch_id")} /></Field>}
       <Field label="Change" hint="Negative removes stock (e.g. -5), positive adds it."><Input required type="number" value={v.quantity_change ?? ""} onChange={s("quantity_change")} /></Field>
       <Field label="Reason"><Input required minLength={3} value={v.note ?? ""} onChange={s("note")} /></Field>
     </ActionForm>
   );
+}
+
+/** Location filter: admins only (a local user has exactly one location). */
+function LocationFilter({ value, onChange, options }: {
+  value: string | undefined; onChange: (v: string) => void; options: { value: number; label: string }[];
+}) {
+  const { isAdmin } = useAuth();
+  if (!isAdmin) return null;
+  return <Select value={value} onChange={onChange} options={options} placeholder="All locations" />;
+}
+
+/** Location in a form: a choice for admins, a fixed label for a local user (their own location, preselected). */
+function LocationField({ value, onChange, lookups }: { value: string | undefined; onChange: (v: string) => void; lookups: Lookups }) {
+  const { isAdmin, user } = useAuth();
+  const own = !isAdmin && user?.location_id ? String(user.location_id) : null;
+  useEffect(() => { if (own && value !== own) onChange(own); }, [own, value, onChange]);
+  if (!isAdmin) {
+    return <Field label="Location"><div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">{user?.location_name}</div></Field>;
+  }
+  return <Field label="Location"><Select required value={value} onChange={onChange} options={lookups.locationOptions} placeholder="Choose…" /></Field>;
 }

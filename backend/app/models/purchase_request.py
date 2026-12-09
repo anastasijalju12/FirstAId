@@ -28,6 +28,7 @@ class PurchaseRequest(Base):
     reviewed_at: Mapped[datetime | None]
     review_note: Mapped[str | None] = mapped_column(Text)
     purchase_order_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_orders.id"))
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id"))  # the alert it was made from, if any
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     version: Mapped[int] = mapped_column(default=1)

@@ -8,6 +8,7 @@ import {
   Badge, Button, Card, Empty, ErrorBox, Loading, Modal, SeverityBadge, SimulatedBadge, Stat, StatusBadge, Table, Td,
   fmtDate, fmtDateTime, fmtNum, label, useLoad,
 } from "../components/ui";
+import { AttentionPanel } from "../components/AttentionPanel";
 import { LastAutomaticRefresh } from "../components/RefreshAll";
 import { AcceptForm, Alternatives, ModifyForm, RejectForm, SuggestedActions, alertLink, recommendationLink } from "./Alerts";
 
@@ -158,23 +159,21 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
   const refresh_ = useLoad(() => api.get<RefreshStatus>("/recommendations/refresh-all/status"), []);
 
   return (
-    <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold text-slate-900">
-          Needs attention
-          {a.total > 0 && <span className="ml-2 text-sm font-normal text-slate-600">
-            {a.open_alerts} open alert{a.open_alerts === 1 ? "" : "s"}
-            {a.urgent_open_alerts > 0 && <> (<span className="font-medium text-red-700">{a.urgent_open_alerts} critical/high</span>)</>}
-            {" · "}{a.pending_recommendations} recommendation{a.pending_recommendations === 1 ? "" : "s"} to decide
-            {a.acknowledged_alerts > 0 && ` · ${a.acknowledged_alerts} acknowledged`}
-          </span>}
-          {a.submitted_requests > 0 && <Link to="/requests" className="ml-2 text-sm font-normal text-amber-800 hover:underline">
-            · {a.submitted_requests} order request{a.submitted_requests === 1 ? "" : "s"} to approve →
-          </Link>}
-        </h2>
-        <Link className="text-sm text-blue-700" to="/alerts">All alerts and recommendations →</Link>
-      </div>
-      <div className="-mt-2"><LastAutomaticRefresh status={refresh_.data} /></div>
+    <AttentionPanel
+      tone={a.urgent_open_alerts > 0 ? "critical" : a.total + a.submitted_requests > 0 ? "warn" : "calm"}
+      summary={a.total + a.submitted_requests === 0 ? "nothing open" : <>
+        {a.open_alerts} open alert{a.open_alerts === 1 ? "" : "s"}
+        {a.urgent_open_alerts > 0 && <> (<span className="font-medium text-red-700">{a.urgent_open_alerts} critical/high</span>)</>}
+        {" · "}{a.pending_recommendations} recommendation{a.pending_recommendations === 1 ? "" : "s"} to decide
+        {a.submitted_requests > 0 && <> · <span className="font-medium text-amber-800">{a.submitted_requests} order request{a.submitted_requests === 1 ? "" : "s"} to approve</span></>}
+        {a.acknowledged_alerts > 0 && ` · ${a.acknowledged_alerts} acknowledged`}
+      </>}
+      links={<span className="flex gap-3 text-sm">
+        {a.submitted_requests > 0 && <Link className="text-amber-800 hover:underline" to="/requests">Order requests →</Link>}
+        <Link className="text-blue-700 hover:underline" to="/alerts">All alerts and recommendations →</Link>
+      </span>}
+    >
+      <div><LastAutomaticRefresh status={refresh_.data} /></div>
       {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox error={actionError} />
       {nothing ? <Empty>Nothing needs attention right now.</Empty> : (
@@ -263,6 +262,6 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
           <RejectForm rec={decision.rec} onCancel={() => setDecision(null)} onDone={done} />
         </Modal>
       )}
-    </section>
+    </AttentionPanel>
   );
 }

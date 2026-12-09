@@ -5,7 +5,9 @@ import type { AlertStatus, LocationDashboard } from "../api/types";
 import {
   Button, Card, ErrorBox, Loading, SeverityBadge, Stat, StatusBadge, Table, Td, fmtDate, fmtDateTime, fmtNum, label, useLoad,
 } from "../components/ui";
+import { AttentionPanel } from "../components/AttentionPanel";
 import { alertLink } from "./Alerts";
+import { RequestOrderFromAlert } from "./Requests";
 
 /** Dashboard of a local user: their own location only (no prices, forecasts or recommendations). */
 export default function LocationDashboardPage() {
@@ -20,15 +22,15 @@ export default function LocationDashboardPage() {
       <Loading loading={loading && !data} />
       {data && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Open alerts" value={data.attention.open_alerts} tone={data.attention.urgent_open_alerts > 0 ? "bad" : data.attention.open_alerts > 0 ? "warn" : "default"}
-              hint={`${data.attention.urgent_open_alerts} critical or high`} />
-            <Stat label="Resources in stock" value={fmtNum(data.resources_in_stock)} />
-            <Stat label="Units in stock" value={fmtNum(data.total_stock_quantity)} />
-            <Stat label="Deliveries on the way" value={data.open_deliveries.length} />
-          </div>
-
-          <Card title="Needs attention" actions={<Link className="text-sm text-blue-700 hover:underline" to="/alerts">All alerts →</Link>}>
+          <AttentionPanel
+            tone={data.attention.urgent_open_alerts > 0 ? "critical" : data.alerts.length > 0 ? "warn" : "calm"}
+            summary={data.alerts.length === 0 ? "nothing open" : <>
+              {data.attention.open_alerts} open alert{data.attention.open_alerts === 1 ? "" : "s"}
+              {data.attention.urgent_open_alerts > 0 && <> (<span className="font-medium text-red-700">{data.attention.urgent_open_alerts} critical/high</span>)</>}
+              {data.attention.acknowledged_alerts > 0 && ` · ${data.attention.acknowledged_alerts} acknowledged`}
+            </>}
+            links={<Link className="text-sm text-blue-700 hover:underline" to="/alerts">All alerts →</Link>}
+          >
             <Table head={["Severity", "Alert", "Resource", "Status", ""]} empty={data.alerts.length === 0}>
               {data.alerts.map((a) => (
                 <tr key={a.id}>
@@ -38,13 +40,24 @@ export default function LocationDashboardPage() {
                   <Td>{a.resource_name ?? "—"}</Td>
                   <Td><StatusBadge status={a.status} /></Td>
                   <Td className="whitespace-nowrap">
-                    {a.status === "OPEN" && <Button small variant="secondary" onClick={() => void setStatus(a.id, a.version, "ACKNOWLEDGED")}>Acknowledge</Button>}
-                    {a.status === "ACKNOWLEDGED" && <Button small variant="ghost" onClick={() => void setStatus(a.id, a.version, "OPEN")}>Unacknowledge</Button>}
+                    <div className="flex flex-col items-start gap-1">
+                      <RequestOrderFromAlert alert={a} onDone={reload} />
+                      {a.status === "OPEN" && <Button small variant="secondary" onClick={() => void setStatus(a.id, a.version, "ACKNOWLEDGED")}>Acknowledge</Button>}
+                      {a.status === "ACKNOWLEDGED" && <Button small variant="ghost" onClick={() => void setStatus(a.id, a.version, "OPEN")}>Unacknowledge</Button>}
+                    </div>
                   </Td>
                 </tr>
               ))}
             </Table>
-          </Card>
+          </AttentionPanel>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Open alerts" value={data.attention.open_alerts} tone={data.attention.urgent_open_alerts > 0 ? "bad" : data.attention.open_alerts > 0 ? "warn" : "default"}
+              hint={`${data.attention.urgent_open_alerts} critical or high`} />
+            <Stat label="Resources in stock" value={fmtNum(data.resources_in_stock)} />
+            <Stat label="Units in stock" value={fmtNum(data.total_stock_quantity)} />
+            <Stat label="Deliveries on the way" value={data.open_deliveries.length} />
+          </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Expected deliveries" actions={<Link className="text-sm text-blue-700 hover:underline" to="/deliveries">Receive →</Link>}>
