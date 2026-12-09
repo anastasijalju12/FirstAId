@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -43,10 +43,12 @@ from app.schemas.inventory import (
     BalanceRead,
     ConsumptionCreate,
     ExpiringItem,
+    LocationTotal,
     MovementRead,
     OperationResult,
     ReceiptCreate,
     ResourceStock,
+    ResourceSummary,
     TransferCreate,
 )
 from app.services.lookup import get_batch_of_resource, get_location, get_resource, get_supplier
@@ -477,6 +479,86 @@ def resource_stock(db: Session, resource_id: int, location_id: int | None = None
         total_available=sum(b.available_quantity for b in balances),
         balances=balances,
     )
+
+
+def stock_summary(
+    db: Session,
+    *,
+    location_id: int | None = None,
+    category: ResourceCategory | None = None,
+    resource_id: int | None = None,
+    search: str | None = None,
+    include_inactive: bool = False,
+    today: date | None = None,
+) -> list[ResourceSummary]:
+    """Per-resource totals computed in SQL. Resources without stock are listed with zeros."""
+    today = today or date.today()
+    expired = and_(Batch.expiry_date.is_not(None), Batch.expiry_date < today)
+    join_cond = and_(InventoryBalance.resource_id == Resource.id, InventoryBalance.quantity > 0)
+    if location_id is not None:
+        join_cond = and_(join_cond, InventoryBalance.location_id == location_id)
+    qty = func.coalesce(func.sum(InventoryBalance.quantity), 0)
+    reserved = func.coalesce(func.sum(InventoryBalance.reserved_quantity), 0)
+    expired_qty = func.coalesce(func.sum(case((expired, InventoryBalance.quantity), else_=0)), 0)
+    expired_avail = func.coalesce(
+        func.sum(case((expired, InventoryBalance.quantity - InventoryBalance.reserved_quantity), else_=0)), 0
+    )
+    nearest = func.min(case((expired, None), else_=Batch.expiry_date))
+    batch_count = func.count(func.distinct(InventoryBalance.batch_id))
+
+    filters = []
+    if not include_inactive:
+        filters.append(Resource.is_active.is_(True))
+    if category is not None:
+        filters.append(Resource.category == category)
+    if resource_id is not None:
+        filters.append(Resource.id == resource_id)
+    if search:
+        like = f"%{search.strip()}%"
+        filters.append(or_(Resource.name.ilike(like), Resource.code.ilike(like)))
+
+    totals = db.execute(
+        select(
+            Resource.id, Resource.name, Resource.code, Resource.category, Resource.unit, Resource.is_active,
+            qty, reserved, expired_qty, expired_avail, func.count(func.distinct(InventoryBalance.location_id)),
+            batch_count, nearest,
+        )
+        .select_from(Resource)
+        .outerjoin(InventoryBalance, join_cond)
+        .outerjoin(Batch, InventoryBalance.batch_id == Batch.id)
+        .where(*filters)
+        .group_by(Resource.id)
+        .order_by(Resource.name)
+    ).all()
+
+    per_location: dict[int, list[LocationTotal]] = {}
+    loc_rows = db.execute(
+        select(
+            InventoryBalance.resource_id, Location.id, Location.name, qty, reserved, expired_qty, batch_count, nearest,
+        )
+        .select_from(InventoryBalance)
+        .join(Resource, InventoryBalance.resource_id == Resource.id)
+        .join(Location, InventoryBalance.location_id == Location.id)
+        .outerjoin(Batch, InventoryBalance.batch_id == Batch.id)
+        .where(join_cond, *filters)
+        .group_by(InventoryBalance.resource_id, Location.id, Location.name)
+        .order_by(Location.name)
+    ).all()
+    for rid, lid, lname, q, r, e, bc, ne in loc_rows:
+        per_location.setdefault(rid, []).append(LocationTotal(
+            location_id=lid, location_name=lname, quantity=int(q), reserved_quantity=int(r),
+            available_quantity=int(q) - int(r), expired_quantity=int(e), batch_count=int(bc), nearest_expiry=ne,
+        ))
+
+    result = []
+    for rid, name, code, cat, unit, active, q, r, e, ea, lc, bc, ne in totals:
+        result.append(ResourceSummary(
+            resource_id=rid, resource_name=name, resource_code=code, category=cat, unit=unit, is_active=active,
+            total_quantity=int(q), total_reserved=int(r), total_available=int(q) - int(r), expired_quantity=int(e),
+            usable_available=int(q) - int(r) - int(ea), location_count=int(lc), batch_count=int(bc),
+            nearest_expiry=ne, locations=per_location.get(rid, []),
+        ))
+    return result
 
 
 def list_expiring(

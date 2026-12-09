@@ -56,6 +56,37 @@ class ExpiringItem(BalanceRead):
     days_to_expiry: int
 
 
+class LocationTotal(BaseModel):
+    location_id: int
+    location_name: str
+    quantity: int
+    reserved_quantity: int
+    available_quantity: int
+    expired_quantity: int
+    batch_count: int
+    nearest_expiry: date | None
+
+
+class ResourceSummary(BaseModel):
+    """Totals of one resource over all its batches (and locations, unless filtered by location)."""
+
+    resource_id: int
+    resource_name: str
+    resource_code: str
+    category: ResourceCategory
+    unit: str
+    is_active: bool
+    total_quantity: int
+    total_reserved: int
+    total_available: int
+    expired_quantity: int = Field(description="Physical stock in batches past their expiry date.")
+    usable_available: int = Field(description="Available stock excluding expired batches.")
+    location_count: int
+    batch_count: int
+    nearest_expiry: date | None = Field(description="Earliest expiry among non-expired batches in stock.")
+    locations: list[LocationTotal]
+
+
 class MovementRead(BaseModel):
     id: int
     resource_id: int

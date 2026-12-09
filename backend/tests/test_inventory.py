@@ -279,3 +279,43 @@ def test_concurrent_consumption_never_oversells(client, world):
     t.join(timeout=10)
     assert result == ["insufficient"]
     assert stock(client, eq["id"]) == 3
+
+
+# ------------------------------------------------------------------ totals per resource
+
+
+def test_stock_summary_totals_per_resource(client, world, db):
+    med = create_medicine(client)
+    eq = create_equipment(client)
+    idle = create_medicine(client, code="MED-2", name="Ibuprofen 400 mg")  # active, no stock
+    gone = create_medicine(client, code="MED-3", name="Old drug")
+    client.delete(f"/api/v1/resources/{gone['id']}")  # inactive: hidden by default
+    assert receive(client, med["id"], world["central"], 100, batch="B1", expiry_days=10).status_code == 201
+    assert receive(client, med["id"], world["central"], 50, batch="B2", expiry_days=200).status_code == 201
+    assert receive(client, med["id"], world["ward"], 30, batch="B1", expiry_days=10).status_code == 201
+    assert receive(client, eq["id"], world["ward"], 4).status_code == 201
+
+    rows = {r["resource_id"]: r for r in client.get("/api/v1/inventory/summary").json()}
+    assert set(rows) == {med["id"], eq["id"], idle["id"]}
+    m = rows[med["id"]]
+    assert (m["total_quantity"], m["total_available"], m["usable_available"]) == (180, 180, 180)
+    assert (m["location_count"], m["batch_count"], m["expired_quantity"]) == (2, 2, 0)
+    assert m["nearest_expiry"] == (TODAY + timedelta(days=10)).isoformat()
+    assert {(l["location_id"], l["quantity"], l["batch_count"]) for l in m["locations"]} == {
+        (world["central"], 150, 2), (world["ward"], 30, 1)
+    }
+    assert sum(l["quantity"] for l in m["locations"]) == m["total_quantity"] == stock(client, med["id"])
+    e = rows[eq["id"]]
+    assert (e["total_quantity"], e["batch_count"], e["nearest_expiry"]) == (4, 0, None)
+    assert rows[idle["id"]]["total_quantity"] == 0 and rows[idle["id"]]["locations"] == []
+
+    # Filters: location and category; inactive resources on request.
+    ward = client.get("/api/v1/inventory/summary", params={"location_id": world["ward"], "category": "MEDICINE"}).json()
+    assert [(r["resource_id"], r["total_quantity"]) for r in ward] == [(idle["id"], 0), (med["id"], 30)]
+    with_inactive = client.get("/api/v1/inventory/summary", params={"include_inactive": True}).json()
+    assert gone["id"] in {r["resource_id"] for r in with_inactive}
+
+    # When B1 has expired, it no longer counts as usable and the nearest expiry moves to B2.
+    later = inventory_service.stock_summary(db, resource_id=med["id"], today=TODAY + timedelta(days=11))[0]
+    assert (later.expired_quantity, later.usable_available) == (130, 50)
+    assert later.nearest_expiry == TODAY + timedelta(days=200)

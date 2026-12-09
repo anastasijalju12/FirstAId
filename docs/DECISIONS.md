@@ -135,3 +135,10 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **implementation** Frontend–backend integration is checked by `tests/test_frontend_contract.py`: every `api.*` call
   in `frontend/src` must match a route and method in the backend's OpenAPI schema. The full scenario was also walked
   through by hand in the browser (see the Phase 7 and 8 reports).
+
+## Round 2 (user feedback, part 1)
+
+- **implementation** Totals per resource: `GET /inventory/summary` aggregates in SQL (one grouped query per resource,
+  one per resource+location). Active resources with no stock are listed with zeros, so "how much do we have" also
+  shows what is missing. `usable_available` excludes expired batches; `nearest_expiry` ignores expired batches.
+  The Inventory page opens on "Totals by resource"; a row expands to per-location subtotals and links to the batch view.

@@ -14,6 +14,7 @@ from app.schemas.inventory import (
     OperationResult,
     ReceiptCreate,
     ResourceStock,
+    ResourceSummary,
     TransferCreate,
 )
 from app.services import inventory_service
@@ -50,6 +51,23 @@ def list_inventory(
 
 
 # Static paths are declared before /{resource_id}.
+@router.get("/summary", response_model=list[ResourceSummary])
+def stock_summary(
+    db: DB,
+    location_id: int | None = None,
+    category: ResourceCategory | None = None,
+    resource_id: int | None = None,
+    search: str | None = Query(default=None, description="Resource name or code"),
+    include_inactive: bool = False,
+):
+    """Total stock per resource across all batches (and locations unless `location_id` is given),
+    with a per-location breakdown. Active resources without stock are included with zeros."""
+    return inventory_service.stock_summary(
+        db, location_id=location_id, category=category, resource_id=resource_id, search=search,
+        include_inactive=include_inactive,
+    )
+
+
 @router.get("/expiring", response_model=list[ExpiringItem])
 def list_expiring(
     db: DB,

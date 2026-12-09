@@ -65,6 +65,33 @@ export interface Balance {
 export interface ExpiringItem extends Balance {
   days_to_expiry: number;
 }
+export interface LocationTotal {
+  location_id: number;
+  location_name: string;
+  quantity: number;
+  reserved_quantity: number;
+  available_quantity: number;
+  expired_quantity: number;
+  batch_count: number;
+  nearest_expiry: string | null;
+}
+export interface ResourceSummary {
+  resource_id: number;
+  resource_name: string;
+  resource_code: string;
+  category: Category;
+  unit: string;
+  is_active: boolean;
+  total_quantity: number;
+  total_reserved: number;
+  total_available: number;
+  expired_quantity: number;
+  usable_available: number;
+  location_count: number;
+  batch_count: number;
+  nearest_expiry: string | null;
+  locations: LocationTotal[];
+}
 export interface Movement {
   id: number;
   resource_id: number;

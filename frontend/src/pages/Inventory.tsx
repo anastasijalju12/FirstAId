@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
-import type { Balance, Category, ExpiringItem, Movement, OperationResult, Resource } from "../api/types";
+import type { Balance, Category, ExpiringItem, Movement, OperationResult, Resource, ResourceSummary } from "../api/types";
 import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, Table, Tabs, Td,
   fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
@@ -52,7 +52,7 @@ export default function InventoryPage() {
         onChange={setTab}
         tabs={[{ id: "stock", label: "Current stock" }, { id: "movements", label: "History" }, { id: "expiring", label: "Expiry" }]}
       />
-      {tab === "stock" && <StockTable lookups={lookups} version={version} />}
+      {tab === "stock" && <StockTab lookups={lookups} version={version} />}
       {tab === "movements" && <MovementTable lookups={lookups} version={version} />}
       {tab === "expiring" && <ExpiringTable lookups={lookups} version={version} />}
 
@@ -70,12 +70,12 @@ export default function InventoryPage() {
 
 type Lookups = ReturnType<typeof useLookups>;
 
-function Filters({ lookups, f, set, withSearch = true }: {
-  lookups: Lookups; f: Record<string, string>; set: (k: string, v: string) => void; withSearch?: boolean;
+function Filters({ lookups, f, set, withSearch = true, searchPlaceholder = "Search name, code or batch…" }: {
+  lookups: Lookups; f: Record<string, string>; set: (k: string, v: string) => void; withSearch?: boolean; searchPlaceholder?: string;
 }) {
   return (
     <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      {withSearch && <Input placeholder="Search name, code or batch…" value={f.search ?? ""} onChange={(e) => set("search", e.target.value)} />}
+      {withSearch && <Input placeholder={searchPlaceholder} value={f.search ?? ""} onChange={(e) => set("search", e.target.value)} />}
       <Select value={f.category} onChange={(v) => set("category", v)} options={CATEGORY_OPTIONS} placeholder="All categories" />
       <Select value={f.location_id} onChange={(v) => set("location_id", v)} options={lookups.locationOptions} placeholder="All locations" />
       <Select value={f.resource_id} onChange={(v) => set("resource_id", v)} options={lookups.resourceOptions} placeholder="All resources" />
@@ -88,12 +88,100 @@ function useFilters() {
   return { f, set: (k: string, v: string) => setF((old) => ({ ...old, [k]: v })) };
 }
 
-function StockTable({ lookups, version }: { lookups: Lookups; version: number }) {
+type StockView = "resource" | "batch";
+
+function StockTab({ lookups, version }: { lookups: Lookups; version: number }) {
   const { f, set } = useFilters();
-  const { data, error, loading } = useLoad(() => api.get<Balance[]>("/inventory", { ...f, limit: 500 }), [JSON.stringify(f), version]);
+  const [view, setView] = useState<StockView>("resource");
   return (
     <Card>
-      <Filters lookups={lookups} f={f} set={set} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-slate-300 p-0.5 text-sm" role="group" aria-label="Stock view">
+          {([["resource", "Totals by resource"], ["batch", "By location and batch"]] as [StockView, string][]).map(([id, text]) => (
+            <button key={id} onClick={() => setView(id)} aria-pressed={view === id}
+              className={`rounded-md px-3 py-1 font-medium ${view === id ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+              {text}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Filters lookups={lookups} f={f} set={set} searchPlaceholder={view === "resource" ? "Search name or code…" : undefined} />
+      {view === "resource"
+        ? <ResourceTotals f={f} version={version} onShowBatches={(rid) => { set("resource_id", String(rid)); setView("batch"); }} />
+        : <BatchTable f={f} version={version} />}
+    </Card>
+  );
+}
+
+function ResourceTotals({ f, version, onShowBatches }: {
+  f: Record<string, string>; version: number; onShowBatches: (resourceId: number) => void;
+}) {
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const { data, error, loading } = useLoad(
+    () => api.get<ResourceSummary[]>("/inventory/summary", { location_id: f.location_id, category: f.category, resource_id: f.resource_id, search: f.search }),
+    [f.location_id, f.category, f.resource_id, f.search, version],
+  );
+  return (
+    <>
+      <ErrorBox error={error} />
+      <Loading loading={loading && !data} />
+      {data && (
+        <Table head={["", "Resource", "Category", "Total", "Usable", "Locations", "Batches", "Next expiry"]} empty={data.length === 0}>
+          {data.map((r) => (
+            <Fragment key={r.resource_id}>
+              <tr className={r.total_quantity === 0 ? "text-slate-400" : ""}>
+                <Td>
+                  {r.locations.length > 0 && (
+                    <button onClick={() => toggle(r.resource_id)} aria-expanded={open.has(r.resource_id)}
+                      aria-label={`Show locations of ${r.resource_name}`} className="w-5 text-slate-500 hover:text-slate-900">
+                      {open.has(r.resource_id) ? "▾" : "▸"}
+                    </button>
+                  )}
+                </Td>
+                <Td className="font-medium">{r.resource_name}<div className="text-xs font-normal text-slate-500">{r.resource_code}</div></Td>
+                <Td>{label(r.category)}</Td>
+                <Td className="whitespace-nowrap text-base font-semibold text-slate-900">{fmtNum(r.total_quantity)} <span className="text-xs font-normal text-slate-500">{r.unit}</span></Td>
+                <Td className="whitespace-nowrap">
+                  {fmtNum(r.usable_available)}
+                  {r.total_reserved > 0 && <div className="text-xs text-slate-500">{fmtNum(r.total_reserved)} reserved</div>}
+                  {r.expired_quantity > 0 && <div><Badge color="red">{fmtNum(r.expired_quantity)} expired</Badge></div>}
+                </Td>
+                <Td>{r.location_count}</Td>
+                <Td>{r.category === "MEDICINE" ? r.batch_count : <span className="text-xs text-slate-400">not batch-tracked</span>}</Td>
+                <Td className="whitespace-nowrap">{fmtDate(r.nearest_expiry)}</Td>
+              </tr>
+              {open.has(r.resource_id) && r.locations.map((l) => (
+                <tr key={`${r.resource_id}-${l.location_id}`} className="bg-slate-50 text-sm">
+                  <Td />
+                  <Td className="pl-6 text-slate-600">↳ {l.location_name}</Td>
+                  <Td />
+                  <Td className="whitespace-nowrap">{fmtNum(l.quantity)} <span className="text-xs text-slate-500">{r.unit}</span></Td>
+                  <Td className="whitespace-nowrap">
+                    {fmtNum(l.available_quantity - l.expired_quantity)}
+                    {l.expired_quantity > 0 && <div><Badge color="red">{fmtNum(l.expired_quantity)} expired</Badge></div>}
+                  </Td>
+                  <Td />
+                  <Td>{r.category === "MEDICINE" ? l.batch_count : ""}</Td>
+                  <Td className="whitespace-nowrap">{fmtDate(l.nearest_expiry)}</Td>
+                </tr>
+              ))}
+              {open.has(r.resource_id) && (
+                <tr className="bg-slate-50"><Td /><td colSpan={7} className="px-2 pb-2 pl-6"><Button small variant="ghost" onClick={() => onShowBatches(r.resource_id)}>Show each batch of {r.resource_name} →</Button></td></tr>
+              )}
+            </Fragment>
+          ))}
+        </Table>
+      )}
+      <p className="mt-2 text-xs text-slate-500">Usable = available stock without expired batches. Totals cover all locations unless a location is selected.</p>
+    </>
+  );
+}
+
+function BatchTable({ f, version }: { f: Record<string, string>; version: number }) {
+  const { data, error, loading } = useLoad(() => api.get<Balance[]>("/inventory", { ...f, limit: 500 }), [JSON.stringify(f), version]);
+  return (
+    <>
       <ErrorBox error={error} />
       <Loading loading={loading && !data} />
       {data && (
@@ -111,7 +199,7 @@ function StockTable({ lookups, version }: { lookups: Lookups; version: number })
           ))}
         </Table>
       )}
-    </Card>
+    </>
   );
 }
 
