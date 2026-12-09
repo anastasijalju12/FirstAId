@@ -58,7 +58,7 @@ export function NotificationBell() {
         )}
       </button>
       {open && (
-        <div className="absolute left-0 top-9 z-50 w-96 rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="fixed left-4 top-14 z-50 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-lg">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
             <span className="text-sm font-semibold text-slate-900">Notifications</span>
             {unread > 0 && <button onClick={() => void readAll()} className="text-xs font-medium text-blue-700 hover:underline">Mark all as read</button>}
