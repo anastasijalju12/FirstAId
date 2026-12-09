@@ -18,7 +18,7 @@ def test_attention_counts_and_order(client, world, db):
 
     counts = client.get("/api/v1/dashboard/attention").json()
     assert counts == {"open_alerts": 2, "urgent_open_alerts": 1, "acknowledged_alerts": 1,
-                      "pending_recommendations": 0, "total": 2}
+                      "pending_recommendations": 0, "total": 2, "submitted_requests": 0}
     summary = client.get("/api/v1/dashboard/summary").json()
     assert summary["attention"] == counts
     # OPEN before ACKNOWLEDGED, then most severe first; resolved ones are not listed.

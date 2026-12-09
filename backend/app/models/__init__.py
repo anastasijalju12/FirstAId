@@ -9,8 +9,10 @@ from app.models.job_run import JobRun
 from app.models.location import Location
 from app.models.medical_equipment import MedicalEquipment
 from app.models.medicine import Medicine
+from app.models.notification import Notification
 from app.models.organization import Organization
 from app.models.procurement import ExpectedDelivery, PurchaseOrder, PurchaseOrderItem
+from app.models.purchase_request import PurchaseRequest
 from app.models.recommendation import Recommendation
 from app.models.resource import Resource
 from app.models.stock_movement import StockMovement
@@ -29,6 +31,8 @@ __all__ = [
     "LoginAttempt",
     "MedicalEquipment",
     "Medicine",
+    "Notification",
+    "PurchaseRequest",
     "Organization",
     "PurchaseOrder",
     "PurchaseOrderItem",

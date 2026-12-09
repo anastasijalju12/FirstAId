@@ -16,6 +16,8 @@ from app.models import (
     Resource,
     SupplierOffer,
 )
+from app.models.enums import PurchaseRequestStatus
+from app.models import PurchaseRequest
 from app.models.enums import (
     OPEN_DELIVERY_STATUSES,
     AlertSeverity,
@@ -188,8 +190,12 @@ def attention(db: Session, *, location_id: int | None = None) -> AttentionCounts
             Recommendation.status.in_((RecommendationStatus.PENDING, RecommendationStatus.MODIFIED))
         )
     ) or 0
+    submitted = 0 if location_id is not None else db.scalar(
+        select(func.count(PurchaseRequest.id)).where(PurchaseRequest.status == PurchaseRequestStatus.SUBMITTED)
+    ) or 0
     open_alerts = counts.get(AlertStatus.OPEN, 0)
     return AttentionCounts(
+        submitted_requests=submitted,
         open_alerts=open_alerts,
         urgent_open_alerts=urgent,
         acknowledged_alerts=counts.get(AlertStatus.ACKNOWLEDGED, 0),

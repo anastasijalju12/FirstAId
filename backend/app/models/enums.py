@@ -144,3 +144,18 @@ class JobStatus(StrEnum):
 class UserRole(StrEnum):
     ADMIN = "ADMIN"
     LOCAL_USER = "LOCAL_USER"
+
+
+class PurchaseRequestStatus(StrEnum):
+    SUBMITTED = "SUBMITTED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+
+
+class NotificationType(StrEnum):
+    NEW_ALERT = "NEW_ALERT"
+    ORDER_REQUEST = "ORDER_REQUEST"
+    REQUEST_APPROVED = "REQUEST_APPROVED"
+    REQUEST_REJECTED = "REQUEST_REJECTED"
+    NEW_RECOMMENDATIONS = "NEW_RECOMMENDATIONS"

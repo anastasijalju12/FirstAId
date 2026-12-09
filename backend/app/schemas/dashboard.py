@@ -32,7 +32,8 @@ class AttentionCounts(BaseModel):
     urgent_open_alerts: int  # OPEN and CRITICAL or HIGH
     acknowledged_alerts: int
     pending_recommendations: int  # PENDING or MODIFIED: waiting for a decision
-    total: int  # open_alerts + pending_recommendations
+    total: int  # open_alerts + pending_recommendations (badge of the alerts page)
+    submitted_requests: int = 0  # admin: order requests waiting for approval (badge of the order requests page)
 
 
 class DashboardSummary(BaseModel):

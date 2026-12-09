@@ -82,6 +82,9 @@ def test_manual_refresh_all(client, stocked, world, db):
     recs = client.get("/api/v1/recommendations", params={"open_only": True}).json()
     assert len(recs) == s["recommendations_created"]
 
+    # One notification per run for the admins (not one per recommendation).
+    notes = [n for n in client.get("/api/v1/notifications").json() if n["type"] == "NEW_RECOMMENDATIONS"]
+    assert [n["title"] for n in notes] == [f"Manual refresh: {s['recommendations_created']} new recommendation(s)"]
     # Running again supersedes the PENDING proposals of the first run (same rule as "Get recommendations")...
     again = client.post("/api/v1/recommendations/refresh-all").json()
     superseded = client.get("/api/v1/recommendations", params={"status": "SUPERSEDED"}).json()

@@ -26,7 +26,7 @@ from app.models.enums import (
 )
 from app.schemas.alerts import AlertEvaluationResult, AlertRead, AlertUpdate
 from app.schemas.ml import AlertProposal
-from app.services import inventory_service, links
+from app.services import inventory_service, links, notification_service
 
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
 
@@ -99,6 +99,7 @@ def _upsert(db: Session, fingerprint: str, **fields) -> tuple[Alert, bool]:
     alert = Alert(fingerprint=fingerprint, status=AlertStatus.OPEN, **fields)
     db.add(alert)
     db.flush()
+    notification_service.on_new_alert(db, alert)  # same transaction as the alert
     return alert, True
 
 

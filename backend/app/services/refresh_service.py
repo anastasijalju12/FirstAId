@@ -25,10 +25,10 @@ from app.core.database import get_engine, get_sessionmaker, utcnow
 from app.core.errors import ConflictError
 from app.integrations.ml_client import MLClient
 from app.models import InventoryBalance, JobRun, Location, Resource, StockMovement
-from app.models.enums import JobStatus, JobTrigger
+from app.models.enums import JobStatus, JobTrigger, NotificationType
 from app.schemas.jobs import JobRunRead, RefreshStatus
 from app.schemas.recommendations import OptimizeRequest
-from app.services import alert_service, recommendation_service
+from app.services import alert_service, notification_service, recommendation_service
 
 log = logging.getLogger(__name__)
 
@@ -194,6 +194,16 @@ def _finish_row(job_id: int, status: JobStatus, summary: dict) -> JobRunRead:
         row.status = status
         row.summary = summary
         row.finished_at = utcnow()
+        created = summary.get("recommendations_created", 0)
+        if created:  # one notification per run, stored with the run's result
+            kind = "Daily" if row.trigger == JobTrigger.SCHEDULED else "Manual"
+            notification_service.notify(
+                db, notification_service.admin_ids(db), NotificationType.NEW_RECOMMENDATIONS,
+                f"{kind} refresh: {created} new recommendation(s)",
+                body=f"{summary.get('processed', 0)} resource/location pairs checked"
+                     + (f", {summary['failed']} failed" if summary.get("failed") else "") + ".",
+                link="/alerts?tab=recommendations", skip_actor=False,
+            )
         db.commit()
         return JobRunRead.from_model(row)
 

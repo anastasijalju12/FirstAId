@@ -9,8 +9,10 @@ from app.api.v1 import (
     forecasts,
     inventory,
     locations,
+    notifications,
     procurement,
     recommendations,
+    requests,
     resources,
     suppliers,
     users,
@@ -24,5 +26,5 @@ for module in (suppliers, procurement, forecasts, recommendations, users):
     api_router.include_router(module.router, dependencies=[Depends(require_admin)])
 
 # Every logged-in user; local users are limited to their own location inside these routers.
-for module in (resources, locations, inventory, deliveries, alerts, dashboard):
+for module in (resources, locations, inventory, deliveries, alerts, dashboard, requests, notifications):
     api_router.include_router(module.router, dependencies=[Depends(require_user)])
