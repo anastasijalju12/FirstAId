@@ -59,13 +59,51 @@ def create_supplier(db: Session, data: SupplierCreate) -> Supplier:
     return supplier
 
 
-def list_suppliers(db: Session, *, is_active: bool | None = None, search: str | None = None) -> list[Supplier]:
+def list_suppliers(
+    db: Session, *, is_active: bool | None = True, search: str | None = None
+) -> list[Supplier]:
+    """Default: active suppliers only (removed ones are hidden). is_active=None lists all."""
     q = select(Supplier).order_by(Supplier.name)
     if is_active is not None:
         q = q.where(Supplier.is_active == is_active)
     if search:
         q = q.where(Supplier.name.ilike(f"%{search.strip()}%"))
     return list(db.scalars(q).all())
+
+
+def remove_supplier(db: Session, supplier_id: int) -> Supplier:
+    """Soft delete (is_active=false): batches, orders, deliveries and offers keep referring to it.
+    Refused while the supplier still has open purchase orders or deliveries."""
+    supplier = db.scalars(select(Supplier).where(Supplier.id == supplier_id).with_for_update()).one_or_none()
+    if supplier is None:
+        raise NotFoundError(f"Supplier {supplier_id} not found")
+    open_pos = db.scalar(
+        select(func.count()).select_from(PurchaseOrder).where(
+            PurchaseOrder.supplier_id == supplier_id,
+            PurchaseOrder.status.in_([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.ORDERED,
+                                      PurchaseOrderStatus.PARTIALLY_RECEIVED]),
+        )
+    )
+    open_deliveries = db.scalar(
+        select(func.count()).select_from(ExpectedDelivery).where(
+            ExpectedDelivery.supplier_id == supplier_id, ExpectedDelivery.status.in_(OPEN_DELIVERY_STATUSES)
+        )
+    )
+    if open_pos or open_deliveries:
+        raise ConflictError(
+            f"Supplier '{supplier.name}' still has {open_pos} open purchase order(s) and {open_deliveries} open "
+            "delivery(ies); receive or cancel them first"
+        )
+    supplier.is_active = False
+    db.commit()
+    return supplier
+
+
+def restore_supplier(db: Session, supplier_id: int) -> Supplier:
+    supplier = get_supplier(db, supplier_id)
+    supplier.is_active = True
+    db.commit()
+    return supplier
 
 
 # --------------------------------------------------------------------- offers
@@ -81,7 +119,7 @@ def create_offer(db: Session, data: OfferCreate) -> OfferRead:
 
 
 def current_offers(db: Session, resource_id: int, *, active_suppliers_only: bool = True) -> list[SupplierOffer]:
-    """Latest offer per supplier for a resource."""
+    """Current offer per supplier for a resource: the latest one, unless that one was withdrawn."""
     q = (
         select(SupplierOffer)
         .join(Supplier, SupplierOffer.supplier_id == Supplier.id)
@@ -91,38 +129,62 @@ def current_offers(db: Session, resource_id: int, *, active_suppliers_only: bool
     )
     if active_suppliers_only:
         q = q.where(Supplier.is_active.is_(True))
-    return list(db.scalars(q).all())
+    return [o for o in db.scalars(q).all() if o.withdrawn_at is None]
 
 
 def current_offer(db: Session, supplier_id: int, resource_id: int) -> SupplierOffer | None:
-    return db.scalars(
+    latest = db.scalars(
         select(SupplierOffer)
         .where(SupplierOffer.supplier_id == supplier_id, SupplierOffer.resource_id == resource_id)
         .order_by(SupplierOffer.last_updated_at.desc(), SupplierOffer.id.desc())
         .limit(1)
     ).first()
+    return latest if latest is not None and latest.withdrawn_at is None else None
 
 
 def list_offers(
-    db: Session, *, resource_id: int | None = None, supplier_id: int | None = None, current_only: bool = True
+    db: Session,
+    *,
+    resource_id: int | None = None,
+    supplier_id: int | None = None,
+    current_only: bool = True,
+    include_removed_suppliers: bool = False,
 ) -> list[OfferRead]:
-    q = select(SupplierOffer).order_by(
+    """current_only: only the current offer per (supplier, resource) - withdrawn offers and offers of removed
+    suppliers are left out. current_only=false: full history, each row flagged is_current / withdrawn_at."""
+    q = select(SupplierOffer).join(Supplier, SupplierOffer.supplier_id == Supplier.id).order_by(
         SupplierOffer.resource_id, SupplierOffer.supplier_id, SupplierOffer.last_updated_at.desc(), SupplierOffer.id.desc()
     )
     if resource_id is not None:
         q = q.where(SupplierOffer.resource_id == resource_id)
     if supplier_id is not None:
         q = q.where(SupplierOffer.supplier_id == supplier_id)
+    if not include_removed_suppliers:
+        q = q.where(Supplier.is_active.is_(True))
     seen: set[tuple[int, int]] = set()
     result = []
     for o in db.scalars(q).all():
         key = (o.supplier_id, o.resource_id)
-        is_current = key not in seen
+        is_current = key not in seen and o.withdrawn_at is None and o.supplier.is_active
         seen.add(key)
         if current_only and not is_current:
             continue
         result.append(OfferRead.from_model(o, is_current=is_current))
     return result
+
+
+def withdraw_offer(db: Session, offer_id: int) -> OfferRead:
+    """Remove an offer: it stops being current (not used for planning or ordering) but stays in history."""
+    offer = db.scalars(
+        select(SupplierOffer).where(SupplierOffer.id == offer_id).with_for_update(of=SupplierOffer)
+    ).one_or_none()
+    if offer is None:
+        raise NotFoundError(f"Supplier offer {offer_id} not found")
+    if offer.withdrawn_at is not None:
+        raise ConflictError(f"Offer {offer_id} was already removed")
+    offer.withdrawn_at = utcnow()
+    db.commit()
+    return OfferRead.from_model(offer, is_current=False)
 
 
 # ----------------------------------------------------------- purchase orders

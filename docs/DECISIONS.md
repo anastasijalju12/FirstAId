@@ -152,3 +152,10 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **implementation** Alerts: ACKNOWLEDGED -> OPEN is allowed ("Unacknowledge"); RESOLVED stays final.
 - **implementation** The Suppliers and offers tab states that suppliers and offers are entered by hand and not
   fetched from external sources.
+- **implementation** Removing suppliers and offers is a soft delete, because batches, purchase orders, deliveries
+  and offers in the history refer to them. `DELETE /suppliers/{id}` sets `is_active=false` (refused with 409 while the
+  supplier has open purchase orders or deliveries); removed suppliers are hidden from `GET /suppliers` and pickers
+  unless `include_removed=true`, cannot get offers or orders, and `POST /suppliers/{id}/restore` brings them back.
+  `DELETE /supplier-offers/{id}` sets `withdrawn_at` (migration f6f8f8e75f7f): the offer is kept in history but is no
+  longer current, so recommendations, the optimizer input and order defaults ignore it. Withdrawing the latest offer
+  leaves the pair with no current offer (an older offer does not come back); entering a new offer restores it.

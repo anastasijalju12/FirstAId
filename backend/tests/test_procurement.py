@@ -173,3 +173,65 @@ def test_concurrent_double_receipt_is_blocked(client, world):
     t.join(timeout=10)
     assert result == ["conflict"]
     assert stock(client, eq["id"]) == 0
+
+
+# ------------------------------------------------------------- removing suppliers and offers
+
+
+def test_remove_supplier_is_soft_and_blocked_by_open_orders(client, world):
+    s = make_supplier(client)
+    med = create_medicine(client)
+    offer = make_offer(client, s["id"], med["id"])
+    po = client.post("/api/v1/procurement", json={"supplier_id": s["id"], "items": [
+        {"resource_id": med["id"], "destination_location_id": world["central"], "quantity": 5}]}).json()
+
+    blocked = client.delete(f"/api/v1/suppliers/{s['id']}")
+    assert blocked.status_code == 409 and "open purchase order" in blocked.json()["detail"]
+
+    delivery = po["items"][0]["deliveries"][0]
+    r = client.post(f"/api/v1/deliveries/{delivery['id']}/receive",
+                    json={"batch_number": "B1", "expiry_date": (TODAY + timedelta(days=300)).isoformat()})
+    assert r.status_code == 201, r.text
+    removed = client.delete(f"/api/v1/suppliers/{s['id']}")
+    assert removed.status_code == 200 and removed.json()["is_active"] is False
+
+    # Hidden from the default list and from current offers; history keeps it.
+    assert s["id"] not in [x["id"] for x in client.get("/api/v1/suppliers").json()]
+    assert s["id"] in [x["id"] for x in client.get("/api/v1/suppliers", params={"include_removed": True}).json()]
+    assert client.get("/api/v1/supplier-offers", params={"resource_id": med["id"]}).json() == []
+    history = client.get("/api/v1/supplier-offers", params={"resource_id": med["id"], "current_only": False,
+                                                            "include_removed_suppliers": True}).json()
+    assert [(o["id"], o["is_current"]) for o in history] == [(offer["id"], False)]
+    assert client.get(f"/api/v1/procurement/{po['id']}").json()["supplier_name"] == "Pharma One"
+    # It cannot be ordered from or given offers any more...
+    assert client.post("/api/v1/procurement", json={"supplier_id": s["id"], "items": [
+        {"resource_id": med["id"], "destination_location_id": world["central"], "quantity": 5}]}).status_code in (409, 422)
+    assert client.post("/api/v1/supplier-offers", json={"supplier_id": s["id"], "resource_id": med["id"],
+                                                        "unit_price": "1", "lead_time_days": 1}).status_code in (409, 422)
+    # ...until it is restored.
+    assert client.post(f"/api/v1/suppliers/{s['id']}/restore").json()["is_active"] is True
+    assert [o["id"] for o in client.get("/api/v1/supplier-offers", params={"resource_id": med["id"]}).json()] == [offer["id"]]
+    assert client.delete("/api/v1/suppliers/999").status_code == 404
+
+
+def test_withdrawn_offer_is_history_only(client, world, db):
+    s = make_supplier(client)
+    med = create_medicine(client)
+    old = make_offer(client, s["id"], med["id"], price="10.00")
+    cur = make_offer(client, s["id"], med["id"], price="9.00")
+
+    r = client.delete(f"/api/v1/supplier-offers/{cur['id']}")
+    assert r.status_code == 200 and r.json()["withdrawn_at"] and r.json()["is_current"] is False
+    assert client.delete(f"/api/v1/supplier-offers/{cur['id']}").status_code == 409
+
+    # No current offer for the pair (the older offer does not come back), so planning ignores it.
+    assert client.get("/api/v1/supplier-offers", params={"resource_id": med["id"]}).json() == []
+    assert procurement_service.current_offers(db, med["id"]) == []
+    assert procurement_service.current_offer(db, s["id"], med["id"]) is None
+    history = client.get("/api/v1/supplier-offers", params={"resource_id": med["id"], "current_only": False}).json()
+    assert [(o["id"], o["withdrawn_at"] is not None) for o in history] == [(cur["id"], True), (old["id"], False)]
+
+    # Entering a new offer makes the pair orderable again.
+    new = make_offer(client, s["id"], med["id"], price="8.50")
+    assert [o["id"] for o in client.get("/api/v1/supplier-offers", params={"resource_id": med["id"]}).json()] == [new["id"]]
+    assert client.delete("/api/v1/supplier-offers/999").status_code == 404

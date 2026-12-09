@@ -299,16 +299,31 @@ function OrderForm({ lookups, onCancel, onDone }: { lookups: Lookups; onCancel: 
 
 // ------------------------------------------------------ suppliers and offers
 
+type RemoveTarget = { kind: "supplier"; supplier: Supplier } | { kind: "offer"; offer: Offer };
+
 function SuppliersTab({ lookups }: { lookups: Lookups }) {
   const [dialog, setDialog] = useState<"supplier" | "offer" | null>(null);
+  const [removing, setRemoving] = useState<RemoveTarget | null>(null);
   const [resourceId, setResourceId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [history, setHistory] = useState(false);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const suppliers = useLoad(
+    () => api.get<Supplier[]>("/suppliers", { include_removed: showRemoved || undefined }),
+    [showRemoved, lookups.suppliers],
+  );
   const offers = useLoad(
-    () => api.get<Offer[]>("/supplier-offers", { resource_id: resourceId, supplier_id: supplierId, current_only: !history }),
-    [resourceId, supplierId, history],
+    () => api.get<Offer[]>("/supplier-offers", {
+      resource_id: resourceId, supplier_id: supplierId, current_only: !history, include_removed_suppliers: history || undefined,
+    }),
+    [resourceId, supplierId, history, lookups.suppliers],
   );
   const resourceName = (id: number) => lookups.resources.find((r) => r.id === id)?.name ?? `#${id}`;
+  const restore = (s: Supplier) => {
+    setActionError(null);
+    api.post(`/suppliers/${s.id}/restore`).then(() => lookups.refresh()).catch((e: Error) => setActionError(e.message));
+  };
 
   return (
     <div className="space-y-3">
@@ -316,39 +331,55 @@ function SuppliersTab({ lookups }: { lookups: Lookups }) {
       ⓘ Suppliers and offers are entered manually here; they are not fetched from any external source or supplier system.
       Keep prices, lead times and availability up to date, because recommendations and purchase orders use the current offer.
     </p>
+    <ErrorBox error={actionError} />
     <div className="grid gap-4 xl:grid-cols-5">
       <Card className="xl:col-span-2" title="Suppliers" actions={<Button small onClick={() => setDialog("supplier")}>New supplier</Button>}>
-        <Table head={["Name", "Contact", "Tax ID"]} empty={lookups.suppliers.length === 0}>
-          {lookups.suppliers.map((s: Supplier) => (
-            <tr key={s.id}>
-              <Td className="font-medium">{s.name}{!s.is_active && <> <Badge>inactive</Badge></>}<div className="text-xs font-normal text-slate-500">{s.address}</div></Td>
-              <Td className="text-xs">{s.email}<div>{s.phone}</div></Td>
-              <Td className="text-xs">{s.tax_id ?? "—"}</Td>
-            </tr>
-          ))}
-        </Table>
+        <label className="mb-2 flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} /> Show removed suppliers
+        </label>
+        <ErrorBox error={suppliers.error} />
+        {suppliers.data && (
+          <Table head={["Name", "Contact", "Tax ID", ""]} empty={suppliers.data.length === 0}>
+            {suppliers.data.map((s) => (
+              <tr key={s.id} className={s.is_active ? "" : "text-slate-400"}>
+                <Td className="font-medium">{s.name}{!s.is_active && <> <Badge>removed</Badge></>}<div className="text-xs font-normal text-slate-500">{s.address}</div></Td>
+                <Td className="text-xs">{s.email}<div>{s.phone}</div></Td>
+                <Td className="text-xs">{s.tax_id ?? "—"}</Td>
+                <Td>
+                  {s.is_active
+                    ? <Button small variant="danger" onClick={() => setRemoving({ kind: "supplier", supplier: s })}>Remove</Button>
+                    : <Button small variant="secondary" onClick={() => restore(s)}>Restore</Button>}
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        )}
       </Card>
       <Card className="xl:col-span-3" title="Offers" actions={<Button small onClick={() => setDialog("offer")}>New offer</Button>}>
         <div className="mb-3 grid items-end gap-3 md:grid-cols-3">
           <Field label="Resource"><Select value={resourceId} onChange={setResourceId} placeholder="All" options={lookups.resourceOptions} /></Field>
           <Field label="Supplier"><Select value={supplierId} onChange={setSupplierId} placeholder="All" options={lookups.supplierOptions} /></Field>
           <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
-            <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /> Include older offers
+            <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /> Include older and removed offers
           </label>
         </div>
         <ErrorBox error={offers.error} />
         <Loading loading={offers.loading && !offers.data} />
         {offers.data && (
-          <Table head={["Resource", "Supplier", "Unit price", "Lead time", "Min. order", "Available", "Updated"]} empty={offers.data.length === 0}>
+          <Table head={["Resource", "Supplier", "Unit price", "Lead time", "Min. order", "Available", "Updated", ""]} empty={offers.data.length === 0}>
             {offers.data.map((o) => (
               <tr key={o.id} className={o.is_current ? "" : "text-slate-400"}>
                 <Td>{resourceName(o.resource_id)}</Td>
-                <Td>{o.supplier_name}{!o.is_current && <> <Badge>old</Badge></>}</Td>
+                <Td>
+                  {o.supplier_name}
+                  {o.withdrawn_at ? <> <Badge title={`Removed ${fmtDateTime(o.withdrawn_at)}`}>removed</Badge></> : !o.is_current && <> <Badge>old</Badge></>}
+                </Td>
                 <Td className="font-medium">{fmtNum(o.unit_price, 2)}</Td>
                 <Td>{o.lead_time_days} days</Td>
                 <Td>{fmtNum(o.minimum_order_quantity)}</Td>
                 <Td>{o.available_quantity === null ? "not stated" : fmtNum(o.available_quantity)}</Td>
                 <Td className="whitespace-nowrap text-xs">{fmtDateTime(o.last_updated_at)}</Td>
+                <Td>{o.is_current && <Button small variant="danger" onClick={() => setRemoving({ kind: "offer", offer: o })}>Remove</Button>}</Td>
               </tr>
             ))}
           </Table>
@@ -362,6 +393,24 @@ function SuppliersTab({ lookups }: { lookups: Lookups }) {
       {dialog === "offer" && (
         <Modal title="New offer" onClose={() => setDialog(null)}>
           <OfferForm lookups={lookups} onCancel={() => setDialog(null)} onDone={() => { setDialog(null); offers.reload(); }} />
+        </Modal>
+      )}
+      {removing && (
+        <Modal title={removing.kind === "supplier" ? `Remove supplier ${removing.supplier.name}?` : "Remove offer?"} onClose={() => setRemoving(null)}>
+          <ActionForm
+            submitLabel="Remove"
+            onCancel={() => setRemoving(null)}
+            onSubmit={() => (removing.kind === "supplier"
+              ? api.del(`/suppliers/${removing.supplier.id}`)
+              : api.del(`/supplier-offers/${removing.offer.id}`)
+            ).then(() => { setRemoving(null); lookups.refresh(); offers.reload(); })}
+          >
+            <p className="text-sm text-slate-700">
+              {removing.kind === "supplier"
+                ? "The supplier disappears from lists, forms and planning. Its past orders, deliveries, batches and offers stay in the history, and you can restore it later. Not possible while it has open orders or deliveries."
+                : `${resourceName(removing.offer.resource_id)} from ${removing.offer.supplier_name} at ${fmtNum(removing.offer.unit_price, 2)}: the offer stops being used for recommendations and orders, but stays in the history. To offer it again, enter a new offer.`}
+            </p>
+          </ActionForm>
         </Modal>
       )}
     </div>

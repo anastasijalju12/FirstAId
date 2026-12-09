@@ -45,6 +45,7 @@ class OfferRead(BaseModel):
     lead_time_days: int
     minimum_order_quantity: int
     last_updated_at: datetime
+    withdrawn_at: datetime | None = None
     is_current: bool = True
 
     @classmethod
@@ -59,5 +60,6 @@ class OfferRead(BaseModel):
             lead_time_days=o.lead_time_days,
             minimum_order_quantity=o.minimum_order_quantity,
             last_updated_at=o.last_updated_at,
+            withdrawn_at=o.withdrawn_at,
             is_current=is_current,
         )

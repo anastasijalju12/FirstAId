@@ -21,7 +21,8 @@ class Supplier(Base):
 
 class SupplierOffer(Base):
     """A supplier's price/lead time for a resource. Several offers per (supplier, resource) may exist
-    over time; the one with the latest last_updated_at is the current offer."""
+    over time; the one with the latest last_updated_at is the current offer, unless it was withdrawn
+    (withdrawn_at set): then the pair has no current offer until a new one is entered."""
 
     __tablename__ = "supplier_offers"
     __table_args__ = (
@@ -40,5 +41,6 @@ class SupplierOffer(Base):
     lead_time_days: Mapped[int]
     minimum_order_quantity: Mapped[int] = mapped_column(default=1)
     last_updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(default=None)
 
     supplier: Mapped[Supplier] = relationship(lazy="joined")

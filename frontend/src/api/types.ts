@@ -134,6 +134,7 @@ export interface Offer {
   lead_time_days: number;
   minimum_order_quantity: number;
   last_updated_at: string;
+  withdrawn_at: string | null;
   is_current: boolean;
 }
 export interface Delivery {
