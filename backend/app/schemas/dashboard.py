@@ -4,6 +4,7 @@ from app.models.enums import ResourceCategory
 from app.schemas.alerts import AlertRead
 from app.schemas.forecasts import ForecastRun
 from app.schemas.inventory import ExpiringItem, MovementRead
+from app.schemas.procurement import DeliveryRead
 from app.schemas.recommendations import RecommendationRead
 
 
@@ -54,3 +55,17 @@ class DashboardSummary(BaseModel):
     recent_alerts: list[AlertRead]  # unresolved: OPEN before ACKNOWLEDGED, then by severity, newest first
     pending_recommendations: list[RecommendationRead]
     latest_forecasts: list[ForecastRun]
+
+
+class LocationDashboard(BaseModel):
+    """Dashboard of a local user: one location, no prices, forecasts or recommendations."""
+
+    location_id: int
+    location_name: str
+    attention: AttentionCounts
+    resources_in_stock: int
+    total_stock_quantity: int
+    alerts: list[AlertRead]
+    open_deliveries: list[DeliveryRead]
+    expiring_soon: list[ExpiringItem]
+    recent_movements: list[MovementRead]

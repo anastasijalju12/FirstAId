@@ -1,7 +1,8 @@
 from datetime import date
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
+from app.api.auth import CurrentUser, Principal, require_admin, require_own_location, scope_location
 from app.api.deps import DB, Limit, Offset, refresh_alerts, set_total
 from app.core.config import get_settings
 from app.models.enums import MovementType, ResourceCategory
@@ -22,9 +23,17 @@ from app.services import inventory_service
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
 
+def _hide_prices(user: Principal, balances):
+    """Local users do not see purchase prices (batch unit cost)."""
+    if user.is_admin:
+        return balances
+    return [b.model_copy(update={"unit_cost": None}) for b in balances]
+
+
 @router.get("", response_model=list[BalanceRead])
 def list_inventory(
     db: DB,
+    user: CurrentUser,
     response: Response,
     location_id: int | None = None,
     category: ResourceCategory | None = None,
@@ -37,7 +46,7 @@ def list_inventory(
 ):
     items, total = inventory_service.list_balances(
         db,
-        location_id=location_id,
+        location_id=scope_location(user, location_id),
         category=category,
         resource_id=resource_id,
         search=search,
@@ -47,13 +56,14 @@ def list_inventory(
         offset=offset,
     )
     set_total(response, total)
-    return items
+    return _hide_prices(user, items)
 
 
 # Static paths are declared before /{resource_id}.
 @router.get("/summary", response_model=list[ResourceSummary])
 def stock_summary(
     db: DB,
+    user: CurrentUser,
     location_id: int | None = None,
     category: ResourceCategory | None = None,
     resource_id: int | None = None,
@@ -63,32 +73,34 @@ def stock_summary(
     """Total stock per resource across all batches (and locations unless `location_id` is given),
     with a per-location breakdown. Active resources without stock are included with zeros."""
     return inventory_service.stock_summary(
-        db, location_id=location_id, category=category, resource_id=resource_id, search=search,
-        include_inactive=include_inactive,
+        db, location_id=scope_location(user, location_id), category=category, resource_id=resource_id,
+        search=search, include_inactive=include_inactive,
     )
 
 
 @router.get("/expiring", response_model=list[ExpiringItem])
 def list_expiring(
     db: DB,
+    user: CurrentUser,
     days: int | None = Query(default=None, ge=0, le=3650, description="Default: EXPIRY_WARNING_DAYS"),
     location_id: int | None = None,
     category: ResourceCategory | None = None,
     resource_id: int | None = None,
 ):
     """Stock in batches expiring within `days` (already expired batches included, days_to_expiry < 0)."""
-    return inventory_service.list_expiring(
+    return _hide_prices(user, inventory_service.list_expiring(
         db,
         days=days if days is not None else get_settings().expiry_warning_days,
-        location_id=location_id,
+        location_id=scope_location(user, location_id),
         category=category,
         resource_id=resource_id,
-    )
+    ))
 
 
 @router.get("/movements", response_model=list[MovementRead])
 def list_movements(
     db: DB,
+    user: CurrentUser,
     response: Response,
     resource_id: int | None = None,
     location_id: int | None = None,
@@ -102,7 +114,7 @@ def list_movements(
     items, total = inventory_service.list_movements(
         db,
         resource_id=resource_id,
-        location_id=location_id,
+        location_id=scope_location(user, location_id),
         movement_type=movement_type,
         category=category,
         date_from=date_from,
@@ -115,13 +127,15 @@ def list_movements(
 
 
 @router.get("/{resource_id}", response_model=ResourceStock)
-def resource_stock(resource_id: int, db: DB, location_id: int | None = None):
-    return inventory_service.resource_stock(db, resource_id, location_id)
+def resource_stock(resource_id: int, db: DB, user: CurrentUser, location_id: int | None = None):
+    stock = inventory_service.resource_stock(db, resource_id, scope_location(user, location_id))
+    return stock if user.is_admin else stock.model_copy(update={"balances": _hide_prices(user, stock.balances)})
 
 
-@router.post("/receipts", response_model=OperationResult, status_code=status.HTTP_201_CREATED)
+@router.post("/receipts", response_model=OperationResult, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(require_admin)])
 def receive(data: ReceiptCreate, db: DB):
-    """Direct receipt of goods. Batch-tracked resources (medicines) need batch_number + expiry_date;
+    """Admin only (local users receive expected deliveries instead). Direct receipt of goods. Batch-tracked resources (medicines) need batch_number + expiry_date;
     the batch is created if new. Writes balance + RECEIPT movement in one transaction."""
     result = inventory_service.receive(db, data)
     refresh_alerts(db)
@@ -129,24 +143,27 @@ def receive(data: ReceiptCreate, db: DB):
 
 
 @router.post("/consumption", response_model=OperationResult, status_code=status.HTTP_201_CREATED)
-def consume(data: ConsumptionCreate, db: DB):
-    """Record real consumption. Without batch_id, stock is taken FEFO and may be split across batches."""
+def consume(data: ConsumptionCreate, db: DB, user: CurrentUser):
+    """Local users: only at their own location. Record real consumption. Without batch_id, stock is taken FEFO and may be split across batches."""
+    require_own_location(user, data.location_id)
     result = inventory_service.consume(db, data)
     refresh_alerts(db)
     return result
 
 
-@router.post("/transfers", response_model=OperationResult, status_code=status.HTTP_201_CREATED)
+@router.post("/transfers", response_model=OperationResult, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(require_admin)])
 def transfer(data: TransferCreate, db: DB):
-    """Move stock between locations: TRANSFER_OUT + TRANSFER_IN, never counted as consumption."""
+    """Admin only. Move stock between locations: TRANSFER_OUT + TRANSFER_IN, never counted as consumption."""
     result = inventory_service.transfer(db, data)
     refresh_alerts(db)
     return result
 
 
 @router.post("/adjustments", response_model=OperationResult, status_code=status.HTTP_201_CREATED)
-def adjust(data: AdjustmentCreate, db: DB):
-    """Stock correction (e.g. after a count). A reason (note) is required."""
+def adjust(data: AdjustmentCreate, db: DB, user: CurrentUser):
+    """Local users: only at their own location. Stock correction (e.g. after a count). A reason (note) is required."""
+    require_own_location(user, data.location_id)
     result = inventory_service.adjust(db, data)
     refresh_alerts(db)
     return result

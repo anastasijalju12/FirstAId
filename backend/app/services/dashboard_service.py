@@ -27,8 +27,9 @@ from app.models.enums import (
     ResourceCategory,
 )
 from app.schemas.alerts import AlertRead
-from app.schemas.dashboard import AttentionCounts, CategoryStock, DashboardSummary, ShortageRisk
-from app.services import forecast_service, inventory_service, links, recommendation_service
+from app.schemas.dashboard import AttentionCounts, CategoryStock, DashboardSummary, LocationDashboard, ShortageRisk
+from app.services import forecast_service, inventory_service, links, procurement_service, recommendation_service
+from app.services.lookup import get_location
 
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
 OPEN_PO = (PurchaseOrderStatus.ORDERED, PurchaseOrderStatus.PARTIALLY_RECEIVED)
@@ -159,11 +160,13 @@ SEVERITY_ORDER = case(
 )
 
 
-def alerts_needing_attention(db: Session, limit: int = 20) -> list[AlertRead]:
+def alerts_needing_attention(db: Session, limit: int = 20, *, location_id: int | None = None) -> list[AlertRead]:
     """Unresolved alerts, OPEN before ACKNOWLEDGED, most severe first, then newest - with suggested actions."""
+    q = select(Alert).where(Alert.status.in_((AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)))
+    if location_id is not None:
+        q = q.where(Alert.location_id == location_id)
     rows = db.scalars(
-        select(Alert)
-        .where(Alert.status.in_((AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)))
+        q
         .order_by(case((Alert.status == AlertStatus.OPEN, 0), else_=1), SEVERITY_ORDER,
                   Alert.created_at.desc(), Alert.id.desc())
         .limit(limit)
@@ -171,14 +174,16 @@ def alerts_needing_attention(db: Session, limit: int = 20) -> list[AlertRead]:
     return links.link_alerts(db, [AlertRead.from_model(a) for a in rows])
 
 
-def attention(db: Session) -> AttentionCounts:
-    counts = dict(db.execute(select(Alert.status, func.count(Alert.id)).group_by(Alert.status)).all())
+def attention(db: Session, *, location_id: int | None = None) -> AttentionCounts:
+    """Admin: everything. With location_id (a local user): alerts of that location only, no recommendations."""
+    where = [] if location_id is None else [Alert.location_id == location_id]
+    counts = dict(db.execute(select(Alert.status, func.count(Alert.id)).where(*where).group_by(Alert.status)).all())
     urgent = db.scalar(
         select(func.count(Alert.id)).where(
-            Alert.status == AlertStatus.OPEN, Alert.severity.in_((AlertSeverity.CRITICAL, AlertSeverity.HIGH))
+            *where, Alert.status == AlertStatus.OPEN, Alert.severity.in_((AlertSeverity.CRITICAL, AlertSeverity.HIGH))
         )
     ) or 0
-    pending = db.scalar(
+    pending = 0 if location_id is not None else db.scalar(
         select(func.count(Recommendation.id)).where(
             Recommendation.status.in_((RecommendationStatus.PENDING, RecommendationStatus.MODIFIED))
         )
@@ -190,4 +195,28 @@ def attention(db: Session) -> AttentionCounts:
         acknowledged_alerts=counts.get(AlertStatus.ACKNOWLEDGED, 0),
         pending_recommendations=pending,
         total=open_alerts + pending,
+    )
+
+
+def location_dashboard(db: Session, location_id: int) -> LocationDashboard:
+    """What a local user sees: their location only, no prices, values, forecasts or recommendations."""
+    settings = get_settings()
+    location = get_location(db, location_id)
+    alerts = [a.model_copy(update={"suggested_actions": []})
+              for a in alerts_needing_attention(db, location_id=location_id)]
+    deliveries, _ = procurement_service.list_deliveries(db, open_only=True, location_id=location_id, limit=20)
+    movements, _ = inventory_service.list_movements(db, location_id=location_id, limit=10)
+    expiring = [e.model_copy(update={"unit_cost": None}) for e in
+                inventory_service.list_expiring(db, days=settings.expiry_warning_days, location_id=location_id, limit=10)]
+    stock = inventory_service.stock_summary(db, location_id=location_id, category=None, resource_id=None, search=None)
+    return LocationDashboard(
+        location_id=location.id,
+        location_name=location.name,
+        attention=attention(db, location_id=location_id),
+        resources_in_stock=sum(1 for r in stock if r.total_quantity > 0),
+        total_stock_quantity=sum(r.total_quantity for r in stock),
+        alerts=alerts,
+        open_deliveries=deliveries,
+        expiring_soon=expiring,
+        recent_movements=movements,
     )

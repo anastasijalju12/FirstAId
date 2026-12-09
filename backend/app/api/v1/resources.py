@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, Response, status
 
+from app.api.auth import require_admin
 from app.api.deps import DB, Limit, Offset, set_total
 from app.models.enums import ResourceCategory
 from app.schemas.resources import ResourceCreate, ResourceRead, ResourceUpdate
@@ -26,7 +27,10 @@ def list_resources(
     return items
 
 
-@router.post("", response_model=ResourceRead, status_code=status.HTTP_201_CREATED)
+ADMIN = [Depends(require_admin)]
+
+
+@router.post("", response_model=ResourceRead, status_code=status.HTTP_201_CREATED, dependencies=ADMIN)
 def create_resource(data: ResourceCreate, db: DB):
     return resource_service.create_resource(db, data)
 
@@ -36,18 +40,18 @@ def get_resource_detail(resource_id: int, db: DB):
     return get_resource(db, resource_id)
 
 
-@router.put("/{resource_id}", response_model=ResourceRead)
+@router.put("/{resource_id}", response_model=ResourceRead, dependencies=ADMIN)
 def update_resource(resource_id: int, data: ResourceUpdate, db: DB):
     return resource_service.update_resource(db, resource_id, data)
 
 
-@router.delete("/{resource_id}", response_model=ResourceRead)
+@router.delete("/{resource_id}", response_model=ResourceRead, dependencies=ADMIN)
 def deactivate_resource(resource_id: int, db: DB):
     """Soft delete: sets is_active=false. Stock and history are kept."""
     return resource_service.deactivate_resource(db, resource_id)
 
 
-@router.post("/{resource_id}/activate", response_model=ResourceRead)
+@router.post("/{resource_id}/activate", response_model=ResourceRead, dependencies=ADMIN)
 def activate_resource(resource_id: int, db: DB):
     """Undo a deactivation: the resource is usable in forms and planning again."""
     return resource_service.activate_resource(db, resource_id)
