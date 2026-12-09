@@ -30,3 +30,6 @@ Thumbs.db
 
 # Docker volumes / local data
 pgdata/
+
+# TypeScript incremental build info
+*.tsbuildinfo
