@@ -1,0 +1,124 @@
+# Design decisions
+
+Decisions agreed with the project owner (marked **agreed**) and technical choices made during
+implementation where the spec left room (marked **implementation**). Spec: [SPEC.md](SPEC.md).
+
+## Scope and conventions
+
+- **agreed** Everything in English (UI, code, API, docs). No login/auth.
+- **agreed** Repo layout: `backend/` (FastAPI), `frontend/` (React + TS + Vite), `docker-compose.yml`, `docs/`.
+- **implementation** Quantities are integers in the resource's `unit` (packages, vials, pieces...). Money is
+  `NUMERIC(12,2)` in the DB and a JSON number in the API; currency comes from the `CURRENCY` setting (default RSD).
+- **implementation** List endpoints return a plain JSON array; the total row count is in the `X-Total-Count`
+  header (`limit`/`offset` query parameters).
+- **implementation** Enums are stored as `VARCHAR` + `CHECK` constraint (not PostgreSQL enum types), so a new
+  value is a one-line migration.
+- **implementation** SQLAlchemy 2.1 is used (2.0-style API). DB access is synchronous; the ML client interface is
+  async, as the spec requires. Endpoints that call the ML component are `async` and do short synchronous DB work.
+
+## Resources
+
+- **agreed** Shared `resources` catalog + `medicines` / `medical_equipment` detail tables. Adding a category =
+  one enum value + one detail table + one entry in `BATCH_TRACKED_CATEGORIES` if it uses batches.
+- **agreed** A `medical_equipment` row is a model-level catalog item tracked by quantity without batches;
+  individual serial-numbered devices are a later extension.
+- **implementation** `DELETE /resources/{id}` only sets `is_active=false`. Inactive resources cannot be received,
+  ordered or offered, but existing stock can still be consumed or moved.
+- **implementation** The forecasting "category code" of a medicine is its ATC code. Category-level forecasts
+  aggregate all medicines whose ATC code starts with the requested prefix (all must share the same unit).
+
+## Inventory ledger
+
+- **implementation** `stock_movements.quantity` is a **signed delta** (+ in, − out). For every
+  (location, resource, batch), `inventory_balances.quantity` = sum of its movements. A CHECK enforces the sign per
+  type (RECEIPT/TRANSFER_IN > 0, CONSUMPTION/TRANSFER_OUT < 0, ADJUSTMENT/RETURN either way, never 0).
+- **implementation** Extra movement columns: `operation_id` (groups all rows written by one operation, e.g. both
+  sides of a transfer or a FEFO split), `reference_type` + `reference_id` (e.g. `DELIVERY` + id,
+  `RECOMMENDATION` + id), `document_number` (supplier delivery-note number of a direct receipt; unique, which
+  blocks recording the same delivery note twice).
+- **implementation** Only `inventory_service` writes balances. Each operation locks the balance rows
+  (`SELECT ... FOR UPDATE`), checks the rule, updates the balance and inserts the movement in one transaction.
+  A test proves that without the lock a concurrent consumption would oversell.
+- **implementation** Defence in depth in the database: `CHECK (quantity >= 0)`, `CHECK (reserved_quantity >= 0)`,
+  `CHECK (reserved_quantity <= quantity)`; triggers reject `UPDATE`/`DELETE` on `stock_movements` and
+  `consumption_records` (history is append-only; corrections are new ADJUSTMENT movements).
+- **agreed** Unique balance per (location, resource, batch) including NULL batch: `UNIQUE NULLS NOT DISTINCT`
+  (PostgreSQL 15+).
+- **agreed** Consumption without a batch uses FEFO and may split across batches. **implementation** FEFO and
+  transfers skip expired batches; consuming/transferring an explicitly chosen expired batch is refused (409).
+  Expired stock leaves only through an ADJUSTMENT (with a reason).
+- **implementation** A batch is identified by (resource, batch_number). Receiving an existing batch number with a
+  different expiry date is refused (409). `batches.unit_cost` is set on first receipt and not overwritten.
+- **implementation** Each CONSUMPTION movement gets one `consumption_records` row (linked by
+  `stock_movement_id`). Transfers and adjustments never create consumption records.
+- **implementation** `reserved_quantity` exists and is respected (only `quantity − reserved` can be consumed or
+  moved), but there is no reservation API yet (not in the spec).
+- **implementation** Transfers are allowed only between locations of the same organization.
+
+## Procurement
+
+- **agreed** `purchase_orders` (supplier, status DRAFT/ORDERED/PARTIALLY_RECEIVED/RECEIVED/CANCELLED,
+  recommendation_id, note, timestamps) and `purchase_order_items` (resource, destination location, quantity,
+  unit price). `expected_deliveries` has `purchase_order_item_id` (nullable) and `destination_location_id`.
+- **implementation** `POST /procurement` creates the order as ORDERED with one expected delivery per item.
+  DRAFT exists in the enum for later use. The PO status is derived from its deliveries (all received → RECEIVED,
+  some → PARTIALLY_RECEIVED, all cancelled → CANCELLED).
+- **agreed** Delivery receipt payload: `batch_number` + `expiry_date` (required for medicines), optional
+  `unit_cost` (stored on the batch; defaults to the PO item price). **implementation** optional
+  `received_quantity` (defaults to the expected quantity) is stored on the delivery. One delivery = one batch.
+- **agreed** Duplicate receipt is prevented by locking the delivery row and checking its status.
+- **implementation** Delivery status changes via PATCH: PENDING/IN_TRANSIT/DELAYED can move between each other
+  or to CANCELLED; RECEIVED is set only by `/receive`; RECEIVED and CANCELLED are final.
+- **implementation** Several offers per (supplier, resource) may exist over time; the latest `last_updated_at`
+  is the current offer. `GET /supplier-offers` returns only current offers unless `current_only=false`.
+- **agreed** Inventory value = quantity × batch `unit_cost`, falling back to the latest supplier offer price.
+
+## ML integration
+
+- **agreed** Model-agnostic contract with `schema_version` and `frequency` (DAILY/WEEKLY); forecast output is a
+  list of `{horizon_days, predicted_quantity, lower_bound, upper_bound}`; expected deliveries are a list with
+  dates and quantities; the optimization request includes batches with expiry dates; optional `metadata`.
+  Full contract: [ML_CONTRACT.md](ML_CONTRACT.md).
+- **agreed** `MLClient` interface with `MockMLClient` and `HttpMLClient` (`ML_SERVICE_URL`), selected by
+  `ML_CLIENT`. `ML_CLIENT=mock` is refused at startup when `APP_ENV=production` (unless explicitly allowed).
+- **agreed** Forecasts and recommendations store `is_simulated`, model name/version and `request_id`.
+- **implementation** History sent to the ML component starts on the first day the resource was tracked (first
+  stock movement) or `history_days` ago, whichever is later. Inside that window a day without consumption is a
+  real 0; before it there is no data, so nothing is sent (missing ≠ zero). The last point is today (may be partial).
+- **implementation** Any invalid ML response (wrong request_id, horizons, unknown location/supplier...) is rejected
+  as a whole with HTTP 502 and nothing is stored.
+- **implementation** Optimization endpoint: `POST /recommendations/generate` (resource + location). It uses the
+  latest stored forecast, generating one first if none exists.
+
+## Alerts and recommendations
+
+- **agreed** `alerts.status`: OPEN, ACKNOWLEDGED, RESOLVED. Rule-based alerts from the backend
+  (EXPIRING_SOON, SUPPLIER_DELAY, low stock vs safety stock); PREDICTED_SHORTAGE / DEMAND_SPIKE / EXCESS_STOCK
+  (and INSUFFICIENT_CAPACITY) can come from ML output.
+- **implementation** New alert type `LOW_STOCK`: usable stock below the safety stock of the latest non-rejected
+  recommendation for that resource/location.
+- **implementation** Each alert has a `fingerprint` of its condition; at most one unresolved alert per fingerprint
+  (partial unique index). Rule evaluation runs after every stock/delivery/recommendation change and on demand
+  (`POST /alerts/evaluate`); RULE alerts whose condition disappeared are auto-resolved.
+- **agreed** Accepting PURCHASE creates a purchase order + expected delivery; stock changes only on receipt.
+  **implementation** When that PO is fully received the recommendation becomes COMPLETED.
+- **agreed** Accepting TRANSFER only sets ACCEPTED; `POST /inventory/transfers` with `recommendation_id` moves the
+  stock and sets COMPLETED.
+- **implementation** PATCH on a recommendation (PENDING/MODIFIED only) sets MODIFIED and keeps the ML's original
+  values in `original_values`. Accept/modify validate: resource active, supplier active and has a current offer,
+  quantity ≥ minimum order quantity and ≤ supplier's stated available quantity, locations exist, belong to the same
+  organization and differ; accepting a TRANSFER also checks that the source has enough usable stock.
+- **implementation** Older PENDING recommendations are not changed when a new optimization runs for the same
+  resource/location (open question: auto-supersede them?).
+
+## Seed data
+
+- **agreed** Synthetic only, labelled as such. **implementation** Opening state: empty database on day
+  today − 120. A day-by-day simulation then calls the real services (receipts, POs, delivery receipts, transfers,
+  consumption) with back-dated timestamps, so balances equal the sum of movements by construction; the seed
+  verifies this at the end.
+
+## Environment
+
+- **implementation** Docker cannot run on the development machine yet (CPU virtualization disabled in BIOS), so
+  PostgreSQL 16 is installed locally and `docker-compose.yml` is untested until that is fixed.

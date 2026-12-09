@@ -1,0 +1,88 @@
+"""Test setup: runs against TEST_DATABASE_URL (a separate PostgreSQL database that gets wiped).
+
+PostgreSQL is required (row locks, NULLS NOT DISTINCT, triggers), so there is no SQLite fallback.
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+from dotenv import dotenv_values
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+_env = {**dotenv_values(BACKEND_DIR / ".env"), **os.environ}
+TEST_DATABASE_URL = _env.get("TEST_DATABASE_URL")
+if not TEST_DATABASE_URL:
+    raise RuntimeError("Set TEST_DATABASE_URL (env or backend/.env) to a PostgreSQL database used only for tests")
+if "test" not in TEST_DATABASE_URL.rsplit("/", 1)[-1]:
+    raise RuntimeError("Refusing to run: the TEST_DATABASE_URL database name must contain 'test' (it is wiped)")
+
+# Must happen before the app reads its settings.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["APP_ENV"] = "test"
+os.environ["ML_CLIENT"] = "mock"
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.core.config import get_settings  # noqa: E402
+from app.core.database import Base, get_engine, get_sessionmaker  # noqa: E402
+
+get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _migrate():
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    yield
+    get_engine().dispose()
+
+
+@pytest.fixture(autouse=True)
+def _clean_db():
+    tables = ", ".join(t.name for t in reversed(Base.metadata.sorted_tables))
+    with get_engine().begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    yield
+
+
+@pytest.fixture
+def db():
+    session = get_sessionmaker()()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.close()
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def world(db):
+    """Minimal master data: 1 organization, 3 locations, 1 supplier."""
+    from app.models import Location, Organization, Supplier
+    from app.models.enums import LocationType
+
+    org = Organization(name="Test Hospital", organization_type="HOSPITAL")
+    db.add(org)
+    db.flush()
+    central = Location(organization_id=org.id, name="Central", location_type=LocationType.CENTRAL_WAREHOUSE)
+    ward = Location(organization_id=org.id, name="Ward A", location_type=LocationType.WARD)
+    ward_b = Location(organization_id=org.id, name="Ward B", location_type=LocationType.WARD)
+    supplier = Supplier(name="Test Supplier", tax_id="123")
+    db.add_all([central, ward, ward_b, supplier])
+    db.commit()
+    return {"org": org.id, "central": central.id, "ward": ward.id, "ward_b": ward_b.id, "supplier": supplier.id}
