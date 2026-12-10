@@ -80,8 +80,9 @@ def test_recommendation_proposal_type_rules():
     base = dict(resource_id=1, destination_location_id=1, suggested_quantity=5)
     RecommendationProposal(recommendation_type="PURCHASE", supplier_id=3, **base)
     RecommendationProposal(recommendation_type="TRANSFER", source_location_id=2, **base)
+    # Without a supplier it parses (v2); whether that is allowed depends on schema_version (checked by the backend).
+    RecommendationProposal(recommendation_type="PURCHASE", **base)
     for bad in (
-        dict(recommendation_type="PURCHASE"),  # no supplier
         dict(recommendation_type="PURCHASE", supplier_id=3, source_location_id=2),
         dict(recommendation_type="TRANSFER", source_location_id=1),  # same location
         dict(recommendation_type="TRANSFER", source_location_id=2, supplier_id=3),

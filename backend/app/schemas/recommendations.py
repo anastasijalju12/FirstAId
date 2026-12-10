@@ -9,6 +9,22 @@ from app.schemas.alerts import AlertBrief, AlertRead
 from app.schemas.procurement import PurchaseOrderRead
 
 
+class PlanSummary(BaseModel):
+    """ML contract v2: plan-level results of one optimization run. Risks and impacts are conditional estimates (they
+    assume the forecast and that every action of the plan is carried out), not guarantees."""
+
+    warnings: list[str] = Field(default_factory=list)
+    initial_risk: dict[str, Any] | None = None
+    final_risk: dict[str, Any] | None = None
+    expected_impact: dict[str, Any] | None = None
+    skipped_locations: list[dict[str, Any]] = Field(default_factory=list)
+    reorder_point: float | None = None
+
+    @classmethod
+    def from_metadata(cls, meta) -> "PlanSummary":
+        return cls(**meta.model_dump(include=set(cls.model_fields)))
+
+
 class RecommendationRead(BaseModel):
     version: int = 1
     id: int
@@ -39,6 +55,10 @@ class RecommendationRead(BaseModel):
     updated_at: datetime
     purchase_order_id: int | None = None
     decided_by_name: str | None = None  # who last modified, accepted or rejected it
+    plan_warning: str | None = Field(
+        default=None, description="Set when another action of the same plan was rejected or changed: review this one."
+    )
+    plan: PlanSummary | None = Field(default=None, description="v2: the optimization run's plan-level results.")
     related_alerts: list[AlertBrief] = Field(
         default_factory=list, description="Unresolved alerts for this resource at the destination location."
     )
@@ -80,6 +100,7 @@ class RecommendationRead(BaseModel):
             updated_at=r.updated_at,
             purchase_order_id=purchase_order_id,
             decided_by_name=r.decided_by.full_name if r.decided_by else None,
+            plan_warning=r.plan_warning,
         )
 
 
@@ -101,10 +122,16 @@ class RecommendationDecision(BaseModel):
     expected_date: date | None = Field(
         default=None, description="PURCHASE accept: expected delivery date (default: today + offer lead time)."
     )
+    supplier_id: int | None = Field(
+        default=None,
+        description="PURCHASE accept: the supplier to order from. Required when the recommendation names none "
+        "(ML contract v2 leaves the choice to the user); otherwise it replaces the proposed supplier.",
+    )
 
 
 class AcceptResult(BaseModel):
     recommendation: RecommendationRead
+    warnings: list[str] = Field(default_factory=list)
     purchase_order: PurchaseOrderRead | None = Field(
         default=None, description="Created for PURCHASE. TRANSFER needs a manual /inventory/transfers call."
     )
@@ -124,8 +151,25 @@ class OptimizeResult(BaseModel):
     model_name: str
     model_version: str
     is_simulated: bool
+    schema_version: str = "1.0"
+    warnings: list[str] = Field(default_factory=list, description="v2: plan warnings, also when nothing is proposed.")
+    plan: PlanSummary | None = None
     recommendations: list[RecommendationRead]
     alerts: list[AlertRead]
+
+
+class PurchaseOption(BaseModel):
+    """A current supplier offer for a PURCHASE recommendation, for choosing the supplier on acceptance."""
+
+    supplier_id: int
+    supplier_name: str
+    unit_price: float
+    lead_time_days: int
+    minimum_order_quantity: int
+    available_quantity: int | None
+    estimated_cost: float
+    fits_quantity: bool
+    slower_than_plan: bool = Field(description="Lead time longer than the planning lead time the plan assumed.")
 
 
 class AlternativeBrief(BaseModel):

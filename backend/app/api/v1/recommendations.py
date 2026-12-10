@@ -1,12 +1,13 @@
 import asyncio
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Response, status
 
 from app.api.deps import DB, ML, Limit, Offset, refresh_alerts, set_total
 from app.models.enums import JobTrigger, RecommendationStatus, RecommendationType
 from app.schemas.recommendations import (
     AcceptResult,
     OptimizeRequest,
+    PurchaseOption,
     OptimizeResult,
     RecommendationDecision,
     RecommendationRead,
@@ -72,6 +73,12 @@ def recommendation_detail(rec_id: int, db: DB):
     return recommendation_service.get_recommendation(db, rec_id)
 
 
+@router.get("/{rec_id}/supplier-options", response_model=list[PurchaseOption])
+def supplier_options(rec_id: int, db: DB):
+    """PURCHASE: current supplier offers to choose from on acceptance (ML contract v2 proposes no supplier)."""
+    return recommendation_service.purchase_options(db, rec_id)
+
+
 @router.patch("/{rec_id}", response_model=RecommendationRead)
 def modify_recommendation(rec_id: int, data: RecommendationUpdate, db: DB):
     """Change quantity/supplier/locations/order_by. Status becomes MODIFIED; original values are kept."""
@@ -88,7 +95,16 @@ def accept_recommendation(rec_id: int, db: DB, data: RecommendationDecision | No
 
 
 @router.post("/{rec_id}/reject", response_model=RecommendationRead)
-def reject_recommendation(rec_id: int, db: DB, data: RecommendationDecision | None = None):
+def reject_recommendation(
+    rec_id: int, db: DB, ml: ML, background: BackgroundTasks, data: RecommendationDecision | None = None
+):
+    """Rejecting one action of a plan flags the plan's other undecided actions (plan_warning). Rejecting a TRANSFER
+    also re-optimizes the pair in the background without that donor, unless an accepted transfer for it is still
+    waiting to be carried out."""
     result = recommendation_service.reject(db, rec_id, data or RecommendationDecision())
     refresh_alerts(db)
+    donor = recommendation_service.recompute_after_reject(db, rec_id)
+    if donor is not None:
+        background.add_task(recommendation_service.recompute_pair, ml, result.resource_id,
+                            result.destination_location_id, donor)
     return result

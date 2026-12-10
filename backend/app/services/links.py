@@ -8,10 +8,11 @@ proposal for the same place, and links disappear by themselves when the alert is
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
-from app.models import Alert, PurchaseRequest, Recommendation
+from app.models import Alert, OptimizationRun, PurchaseRequest, Recommendation
 from app.models.enums import AlertStatus, PurchaseRequestStatus, RecommendationStatus
 from app.schemas.alerts import AlertBrief, AlertRead, RecommendationBrief
-from app.schemas.recommendations import AlternativeBrief, RecommendationRead
+from app.schemas.ml import OptimizationMetadataV2
+from app.schemas.recommendations import AlternativeBrief, PlanSummary, RecommendationRead
 
 OPEN_ACTIONS = (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED, RecommendationStatus.ACCEPTED)
 UNRESOLVED = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED)
@@ -92,6 +93,14 @@ def link_recommendations(db: Session, recs: list[RecommendationRead]) -> list[Re
             if o.request_id != r.request_id
         ]
 
+    plans = {
+        run.request_id: PlanSummary.from_metadata(OptimizationMetadataV2.model_validate(run.response_metadata))
+        for run in db.scalars(select(OptimizationRun).where(
+            OptimizationRun.request_id.in_({r.request_id for r in recs}), OptimizationRun.schema_version == "2.0"
+        ))
+        if run.response_metadata
+    }
+    recs = [r.model_copy(update={"plan": plans.get(r.request_id)}) for r in recs]
     return [
         r.model_copy(update={
             "related_alerts": by_pair.get((r.resource_id, r.destination_location_id), []),

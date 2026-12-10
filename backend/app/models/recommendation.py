@@ -51,6 +51,9 @@ class Recommendation(Base):
     generated_at: Mapped[datetime]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    # Set when another action of the same plan (same request_id) was rejected or superseded: this quantity assumed
+    # the whole plan, so it must be reviewed or recomputed (agreed with the ML side, 10.12.2026).
+    plan_warning: Mapped[str | None] = mapped_column(Text)
 
     resource: Mapped["Resource"] = relationship(lazy="joined")  # noqa: F821
     destination_location: Mapped["Location"] = relationship(  # noqa: F821
@@ -60,3 +63,27 @@ class Recommendation(Base):
         foreign_keys=[source_location_id], lazy="joined"
     )
     supplier: Mapped["Supplier | None"] = relationship(lazy="joined")  # noqa: F821
+
+
+class OptimizationRun(Base):
+    """One ML optimization call for a resource at a destination: plan-level warnings, risks and skipped donors.
+    Kept also when the plan has no recommendation (no action needed, or no feasible action)."""
+
+    __tablename__ = "optimization_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)
+    schema_version: Mapped[str] = mapped_column(String(8))
+    resource_id: Mapped[int] = mapped_column(ForeignKey("resources.id"))
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"))
+    as_of_date: Mapped[date]
+    forecast_request_id: Mapped[str | None] = mapped_column(String(64))
+    recommendation_count: Mapped[int]
+    alert_count: Mapped[int]
+    warnings: Mapped[list | None] = mapped_column(JSONB)
+    response_metadata: Mapped[dict | None] = mapped_column(JSONB)
+    model_name: Mapped[str] = mapped_column(String(100))
+    model_version: Mapped[str] = mapped_column(String(50))
+    is_simulated: Mapped[bool]
+    generated_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)

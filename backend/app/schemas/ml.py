@@ -249,6 +249,9 @@ class OptimizationForecast(_Contract):
     points: list[ForecastPoint] = Field(min_length=1)
     model: ModelInfo
     request_id: str | None = Field(default=None, description="request_id of the forecast run used.")
+    # --- v2: the stored run's daily series and calibration (same cutoff and policy as the request)
+    daily_forecast: list[float] | None = None
+    calibration: Calibration | None = None
 
 
 class BatchInfo(_Contract):
@@ -271,6 +274,17 @@ class OtherLocationStock(_Contract):
     location_id: int
     name: str | None = None
     available_stock: int = Field(ge=0)
+    # --- v2: the donor's own forecast at the same cutoff and its stock; null = unknown (the ML skips the donor)
+    forecast_date: dt.date | None = None
+    daily_forecast: list[float] | None = None
+    safety_stock: float | None = Field(default=None, ge=0)
+    forecast_request_id: str | None = None
+    batches: list["BatchInfo"] | None = None
+    expected_deliveries: list[ExpectedDeliveryInfo] | None = None
+
+
+V2_OTHER_LOCATION_FIELDS = {"forecast_date", "daily_forecast", "safety_stock", "forecast_request_id", "batches",
+                            "expected_deliveries"}
 
 
 class OptimizationRequest(_Contract):
@@ -285,6 +299,33 @@ class OptimizationRequest(_Contract):
     supplier_offers: list[SupplierOfferInfo] = Field(default_factory=list)
     other_locations: list[OtherLocationStock] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # --- v2 (supplier_offers is deprecated in 2.0 and sent empty)
+    planning_policy: PlanningPolicyInfo | None = None
+
+    def to_wire(self) -> dict[str, Any]:
+        if self.schema_version != SCHEMA_VERSION:
+            return self.model_dump(mode="json")
+        return self.model_dump(mode="json", exclude={
+            "planning_policy": True,
+            "forecast": {"daily_forecast", "calibration"},
+            "other_locations": {"__all__": V2_OTHER_LOCATION_FIELDS},
+        })
+
+
+class BatchQuantity(_Contract):
+    batch_id: int
+    quantity: int = Field(gt=0)
+
+
+class OptimizationMetadataV2(_Contract):
+    """v2: plan-level results. Risks and impacts are conditional on the forecast and on carrying out every action."""
+
+    initial_risk: dict[str, Any] | None = None
+    final_risk: dict[str, Any] | None = None
+    expected_impact: dict[str, Any] | None = None
+    warnings: list[str] = Field(default_factory=list)
+    skipped_locations: list[dict[str, Any]] = Field(default_factory=list)
+    reorder_point: float | None = None
 
 
 class RecommendationProposal(_Contract):
@@ -301,9 +342,9 @@ class RecommendationProposal(_Contract):
 
     @model_validator(mode="after")
     def _type_fields(self) -> "RecommendationProposal":
+        # Whether a PURCHASE must name a supplier depends on the schema version (1.0: yes, 2.0: never; the user
+        # chooses one): checked by the backend after parsing.
         if self.recommendation_type == RecommendationType.PURCHASE:
-            if self.supplier_id is None:
-                raise ValueError("PURCHASE recommendation needs supplier_id")
             if self.source_location_id is not None:
                 raise ValueError("PURCHASE recommendation must not have source_location_id")
         else:

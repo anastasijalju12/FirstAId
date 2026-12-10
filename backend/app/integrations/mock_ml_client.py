@@ -10,6 +10,7 @@ from app.models.enums import AlertSeverity, AlertType, ForecastFrequency, Recomm
 from app.schemas.ml import (
     SCHEMA_V2,
     AlertProposal,
+    BatchInfo,
     Calibration,
     ForecastMetadataV2,
     SafetyStockDetails,
@@ -18,6 +19,7 @@ from app.schemas.ml import (
     ForecastResponse,
     ForecastSeriesEcho,
     ModelInfo,
+    OptimizationMetadataV2,
     OptimizationRequest,
     OptimizationResponse,
     RecommendationProposal,
@@ -25,6 +27,7 @@ from app.schemas.ml import (
 
 MOCK_FORECAST_MODEL = ModelInfo(name="MOCK_MODEL", version="1.0", is_simulated=True)
 MOCK_OPTIMIZER_MODEL = ModelInfo(name="MOCK_OPTIMIZER", version="1.0", is_simulated=True)
+MOCK_OPTIMIZER_V2_MODEL = ModelInfo(name="MOCK_OPTIMIZER", version="2.0", is_simulated=True)
 REVIEW_PERIOD_DAYS = 14
 # The ML side's illustrative service-level targets per criticality (not medical standards).
 SERVICE_LEVELS = {"LOW": 0.90, "MEDIUM": 0.95, "HIGH": 0.99, "CRITICAL": 0.999}
@@ -112,6 +115,8 @@ class MockMLClient(MLClient):
         )
 
     async def optimize(self, request: OptimizationRequest) -> OptimizationResponse:
+        if request.schema_version == SCHEMA_V2:
+            return self._optimize_v2(request)
         as_of: date = request.as_of_date
         rate = _daily_rate_from_points(request.forecast.points)
         lead = request.inventory.lead_time_days
@@ -211,4 +216,134 @@ class MockMLClient(MLClient):
             model=MOCK_OPTIMIZER_MODEL,
             generated_at=datetime.now(timezone.utc),
             metadata={"note": "SIMULATED: fixed rules, not an optimization model"},
+        )
+
+
+    # ------------------------------------------------------------------ v2
+
+    def _optimize_v2(self, request: OptimizationRequest) -> OptimizationResponse:
+        """SIMULATED v2 plan: fixed rules over the daily forecast, policy and donor forecasts. Shape matches the
+        contract (PURCHASE without supplier, transfer batches, risks, warnings); the numbers are not a model's."""
+        res, loc = request.resource, request.location
+        warnings: list[str] = ["SIMULATED: fixed rules, not the ML optimizer."]
+        skipped: list[dict] = []
+        policy, lead = request.planning_policy, request.inventory.lead_time_days
+
+        def respond(recs, alerts, **meta) -> OptimizationResponse:
+            return OptimizationResponse(
+                schema_version=SCHEMA_V2, request_id=request.request_id, recommendations=recs, alerts=alerts,
+                model=MOCK_OPTIMIZER_V2_MODEL, generated_at=datetime.now(timezone.utc),
+                metadata=OptimizationMetadataV2(warnings=warnings, skipped_locations=skipped, **meta).model_dump(
+                    mode="json"),
+            )
+
+        if policy is None or lead is None:
+            warnings.append("No complete planning policy (criticality, minimum stock, coverage, lead time): "
+                            "no purchase or transfer plan.")
+            return respond([], [])
+
+        daily = request.forecast.daily_forecast or [_daily_rate_from_points(request.forecast.points)] * 30
+        cover = min(lead + policy.coverage_days, len(daily))
+        start = request.as_of_date + timedelta(days=1)
+        end = request.as_of_date + timedelta(days=cover)
+        cal = request.forecast.calibration
+        safety = cal.safety_stock if cal else float(policy.minimum_required_stock)
+
+        def usable_batches(batches: list[BatchInfo] | None) -> list[BatchInfo]:
+            return [b for b in batches or [] if b.expiry_date is None or b.expiry_date >= end]
+
+        on_hand = (sum(b.available_quantity for b in usable_batches(request.batches)) if policy.tracks_expiry
+                   else request.inventory.available_stock)
+        arrivals = {d.expected_date: d.quantity for d in request.inventory.expected_deliveries
+                    if not d.overdue and d.expected_date <= end}
+        overdue = [d.delivery_id for d in request.inventory.expected_deliveries if d.overdue]
+        if overdue:
+            warnings.append(f"Overdue deliveries {overdue} are not counted as available.")
+
+        def first_shortage(extra_by_day: dict) -> tuple[date | None, float]:
+            stock, when, short = float(on_hand), None, 0.0
+            for i in range(cover):
+                day = start + timedelta(days=i)
+                stock += arrivals.get(day, 0) + extra_by_day.get(day, 0) - daily[i]
+                if stock < 0:
+                    when = when or day
+                    short += -stock
+                    stock = 0.0
+            return when, round(short, 1)
+
+        demand = sum(daily[:cover])
+        stockout, shortage = first_shortage({})
+        initial_risk = {"stockout_date": stockout and stockout.isoformat(), "shortage_quantity": shortage,
+                        "coverage_end": end.isoformat()}
+        need = math.ceil(demand + safety - on_hand - sum(arrivals.values()))
+
+        recs: list[RecommendationProposal] = []
+        moved = 0
+        if need > 0:
+            for donor in sorted(request.other_locations, key=lambda o: o.available_stock, reverse=True):
+                if donor.daily_forecast is None or donor.safety_stock is None:
+                    skipped.append({"location_id": donor.location_id, "reason": "no forecast or safety stock"})
+                    continue
+                surplus = donor.available_stock - math.ceil(sum(donor.daily_forecast[:cover]) + donor.safety_stock)
+                take = min(need - moved, surplus)
+                if take < 1:
+                    continue
+                batches, left = [], take
+                for b in sorted(usable_batches(donor.batches), key=lambda b: (b.expiry_date or date.max)):
+                    q = min(left, b.available_quantity)
+                    if q > 0:
+                        batches.append({"batch_id": b.batch_id, "quantity": q})
+                        left -= q
+                if policy.tracks_expiry:
+                    take -= left
+                    if take < 1:
+                        continue
+                recs.append(RecommendationProposal(
+                    recommendation_type=RecommendationType.TRANSFER, resource_id=res.resource_id,
+                    destination_location_id=loc.location_id, source_location_id=donor.location_id,
+                    suggested_quantity=take, safety_stock=math.ceil(safety), order_by=request.as_of_date,
+                    reason=f"[SIMULATED] {donor.name or donor.location_id} keeps its own forecast need and safety "
+                           f"stock after giving {take} {res.unit}.",
+                    expected_impact={"batches": batches if policy.tracks_expiry else [], "donor_remains_safe": True},
+                ))
+                moved += take
+                if moved >= need:
+                    break
+        to_buy = need - moved
+        arrives = start + timedelta(days=lead - 1)
+        if to_buy > 0:
+            order_by = max(request.as_of_date, (stockout or end) - timedelta(days=lead))
+            recs.append(RecommendationProposal(
+                recommendation_type=RecommendationType.PURCHASE, resource_id=res.resource_id,
+                destination_location_id=loc.location_id, supplier_id=None, suggested_quantity=to_buy,
+                safety_stock=math.ceil(safety), order_by=order_by,
+                reason=f"[SIMULATED] Forecast demand over {cover} days ({demand:.0f} {res.unit}) plus safety stock "
+                       f"({safety:.0f}) exceeds usable stock ({on_hand}) and deliveries ({sum(arrivals.values())}).",
+                expected_impact={"arrives_by": arrives.isoformat(), "planning_lead_time_days": lead},
+            ))
+        plan_extra = {request.as_of_date + timedelta(days=1): moved}
+        if to_buy > 0:
+            plan_extra[arrives] = plan_extra.get(arrives, 0) + to_buy
+        final_stockout, final_shortage = first_shortage(plan_extra)
+        final_risk = {"stockout_date": final_stockout and final_stockout.isoformat(),
+                      "shortage_quantity": final_shortage}
+
+        alerts: list[AlertProposal] = []
+        if shortage > 0:
+            alerts.append(AlertProposal(
+                alert_type=AlertType.PREDICTED_SHORTAGE,
+                severity=AlertSeverity.CRITICAL if policy.criticality == "CRITICAL" else AlertSeverity.HIGH,
+                resource_id=res.resource_id, location_id=loc.location_id,
+                title=f"[SIMULATED] Predicted shortage of {res.name} at {loc.name or loc.location_id}",
+                description=f"Unmet demand of about {shortage:.0f} {res.unit} from {stockout} without action.",
+            ))
+            if final_shortage > 0:
+                warnings.append(f"URGENT_REVIEW: even with this plan about {final_shortage:.0f} {res.unit} remain "
+                                f"unmet from {final_stockout}; a regular purchase arrives too late.")
+        elif on_hand + sum(arrivals.values()) - demand < safety:
+            warnings.append("Stock is forecast to fall below the safety stock, without a shortage.")
+        return respond(
+            recs, alerts, initial_risk=initial_risk, final_risk=final_risk,
+            expected_impact={"transferred": moved, "purchased": max(0, to_buy), "simulated": True},
+            reorder_point=cal.reorder_point if cal else None,
         )

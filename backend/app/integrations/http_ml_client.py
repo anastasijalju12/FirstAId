@@ -41,7 +41,7 @@ class HttpMLClient(MLClient):
             raise MLIntegrationError(f"Invalid forecast response from ML service: {exc}") from exc
 
     async def optimize(self, request: OptimizationRequest) -> OptimizationResponse:
-        data = await self._post("/ml/optimize", request.model_dump(mode="json"))
+        data = await self._post("/ml/optimize", request.to_wire())
         try:
             return OptimizationResponse.model_validate(data)
         except ValidationError as exc:
