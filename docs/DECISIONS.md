@@ -85,6 +85,7 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **implementation** History sent to the ML component starts on the first day the resource was tracked (first
   stock movement) or `history_days` ago, whichever is later. Inside that window a day without consumption is a
   real 0; before it there is no data, so nothing is sent (missing ≠ zero). The last point is today (may be partial).
+  *(Superseded on 10.12.2026: history ends on the planning cutoff, yesterday; see "ML integration 2.0".)*
 - **implementation** Any invalid ML response (wrong request_id, horizons, unknown location/supplier...) is rejected
   as a whole with HTTP 502 and nothing is stored.
 - **implementation** Optimization endpoint: `POST /recommendations/generate` (resource + location). It uses the
@@ -117,14 +118,15 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 ## Seed data
 
 - **agreed** Synthetic only, labelled as such. **implementation** Opening state: empty database on day
-  today − 120. A day-by-day simulation then calls the real services (receipts, POs, delivery receipts, transfers,
+  today − 210 (120 before 10.12.2026). A day-by-day simulation then calls the real services (receipts, POs, delivery receipts, transfers,
   consumption) with back-dated timestamps, so balances equal the sum of movements by construction; the seed
   verifies this at the end.
 
 ## Environment
 
 - **implementation** Docker cannot run on the development machine yet (CPU virtualization disabled in BIOS), so
-  PostgreSQL 16 is installed locally and `docker-compose.yml` is untested until that is fixed.
+  PostgreSQL 16 is installed locally and `docker-compose.yml` is untested until that is fixed. *(Superseded: Docker
+  runs now, see "Docker".)*
 
 ## Testing
 
@@ -273,3 +275,66 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **tested** Fresh volume: all 10 migrations, seed (ledger check passed), 3 demo users, and the daily-run catch-up
   (26 pairs, 21 recommendations). Sign-in as admin and as a local user via port 8080, with local-user scope
   (403 on suppliers). `docker compose down` + `up`: data kept, no re-seed, the daily run not repeated.
+
+## ML integration 2.0 (10.12.2026, with person 2's answers)
+
+- **agreed** Contract 2.0 next to 1.0, switched by `ML_SCHEMA_VERSION` (default 1.0) so nothing changes until both
+  sides support it; 2.0-only fields are not sent in a 1.0 request; a response must echo the request's version.
+  Details and examples: [ML_CONTRACT.md](ML_CONTRACT.md#contract-20-agreed-with-person-2-10122026).
+- **agreed** Planning cutoff = the last completed day (yesterday in `APP_TIMEZONE`); `forecast_date = cutoff + 1`.
+  **implementation** Stock "at the cutoff" = the current balance plus consumption recorded for dates after the
+  cutoff (added back, because day 0 of the forecast covers it); other movements since the cutoff (receipts,
+  transfers) count as they are. This is the "clearly defined refresh" the ML side allowed instead of a historical
+  snapshot. Open deliveries due on or before the cutoff are sent with `overdue: true`.
+- **agreed** Expiry date = last usable day (the backend's existing convention). The V2 draft of person 2 still says
+  "first unusable day"; their draft, simulator/Digital Twin comparisons and FEFO tests need to change to match.
+- **agreed** Planning policy per resource and location (criticality, minimum required stock, coverage days, lead
+  time with its source), inheriting each value from the resource's default. **implementation** Table
+  `planning_policies` with partial unique indexes (one default per resource, one override per location), optimistic
+  locking, admin page "Planning policies" with the effective values and what is missing. No silent defaults: an
+  incomplete policy sends `planning_policy: null` (forecast only). `tracks_expiry` follows the resource
+  (`requires_batches`). The shortest supplier offer may fill the lead time only as a labelled
+  `SUPPLIER_OFFER_ESTIMATE` (button on the page, warning shown).
+- **agreed** Reusable medical equipment is not sent to the ML planner (forecast and optimize answer 422; the
+  refresh skips it); it is ordered manually through purchase orders.
+- **implementation** `forecast_runs` keeps each forecast call whole (daily and raw series, calibration, the policy
+  and lead time sent, warnings, model, cutoff); `forecasts` keeps the horizon totals and points to it. Existing
+  forecasts were linked to backfilled 1.0 runs by the migration. A 2.0 response is rejected (502, nothing stored)
+  when its daily series does not add up to the horizon totals, is too short, or its calibration is for another
+  policy than the one sent.
+- **agreed** PURCHASE proposals carry no supplier in 2.0. **implementation** Accepting one requires `supplier_id`;
+  `GET /recommendations/{id}/supplier-options` lists current offers (cost, lead time, MOQ fit) and the accept dialog
+  warns when the chosen supplier's lead time is longer than the planning lead time the plan assumed. The quantity
+  of such a proposal can still be modified before a supplier is chosen.
+- **agreed** Transfers name their batches (`expected_impact.batches`), validated against the donor's batches and
+  quantities; the source must be one of the donors sent.
+- **agreed** Plan quantities assume the whole plan is carried out. **implementation** Rejecting or changing one
+  action sets `plan_warning` on the plan's other undecided actions. Rejecting a TRANSFER also re-optimizes the pair
+  in the background without that donor (otherwise the same transfer would be proposed again), unless an accepted
+  transfer for the pair is still waiting to be carried out (its stock is not visible to the optimizer yet).
+  Rejecting a PURCHASE does not recompute (it would propose the same purchase again); the transfer stays valid on
+  its own and is only flagged.
+- **implementation** `optimization_runs` stores each optimization's plan-level metadata (risks, warnings, skipped
+  donors), also for an empty plan; the recommendations list shows them. `PREDICTED_SHORTAGE` alerts from the ML side
+  go through the existing deduplication.
+- **implementation** The morning refresh runs in two passes: all forecasts at one cutoff, then all optimizations
+  reusing them (no second model call; a pair whose forecast failed is not optimized and its location is sent as a
+  donor without a forecast). Failures report their stage.
+- **implementation** Seed: 210 days of history (≥ 180 completed days per pair for calibration) and synthetic
+  policies (`is_synthetic`), one pair group deliberately without a lead time to show the incomplete case.
+- **decision** Docker phase 0: person 2's service (forecast 1.0 only today) runs as the `ml` container; the backend
+  uses it for forecasts and the marked mock for optimization (`ML_OPTIMIZE_CLIENT=mock`, `SplitMLClient`).
+  Their code is copied in unchanged at a pinned commit; `ml/serve.py` (ours) loads the model at startup from the
+  weights baked into the image and adds `/ready` for the healthcheck. One worker (each would hold a model copy).
+- **decision** The ML image builds **offline** from inputs that `ml/vendor.py` fetches and verifies on the host
+  (hash-pinned wheels resolved for Linux with uv, the model file checked against the Hub's SHA-256 for the pinned
+  revision, the code at the pinned commit). Reason: reproducible, verifiable builds, and on the development machine
+  the antivirus intercepts HTTPS from containers (containers do not trust its certificate), so pip/git inside a
+  build fail. We did not add the antivirus root certificate to the image.
+- **tested** `docker build --network=none` of the ML image; `start.ps1 -WithML`; container ready in 14 s (model load
+  0.15 s); forecast cold 1.1 s, warm 14–23 ms (90/180/210 days); full refresh of the demo data (18 pairs) 1.8–2.6 s
+  with real forecasts stored as not simulated and mock recommendations marked SIMULATED. `ML_TIMEOUT_SECONDS` stays
+  30 (to be re-measured for 2.0 calibration, ~31 model calls per forecast).
+- **note** `ADMIN CREDS.txt` was removed from the repository (local commit) and credential file patterns were added
+  to `.gitignore`. The file was in pushed history; history was not rewritten. The demo passwords it held should be
+  rotated.

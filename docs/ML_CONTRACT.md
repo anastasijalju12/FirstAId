@@ -1,4 +1,4 @@
-# Backend ↔ ML component contract (schema_version 1.0)
+# Backend ↔ ML component contract (schema_version 1.0 and 2.0)
 
 This is the interface between the FirstAId backend (person 1) and the ML component (person 2).
 It is **model-agnostic**: it carries data and context, never assumptions about the algorithm.
@@ -42,15 +42,20 @@ Person 2 can either run an HTTP service implementing the two endpoints, or add a
 - Source: real consumption records (`measurement_type: CONSUMPTION`, `source: INVENTORY_HISTORY`). Transfers
   between locations are **not** consumption and never appear.
 - `frequency` `DAILY`: one point per day; `WEEKLY`: one point per week, dated on its Monday.
-- The series starts on the first day the resource was tracked at that scope (first stock movement) or
-  `history_days` ago, whichever is later. Inside the series a 0 is a real zero; before the start there is no data
-  (missing ≠ 0). The last point is today and may be a partial day.
+- The series ends on the **planning cutoff**: the last completed day (yesterday in `APP_TIMEZONE`), never a
+  partial today. It starts on the first day the resource was tracked at that scope (first stock movement or
+  consumption record) or `history_days` before the cutoff, whichever is later. Inside the series a 0 is a real zero;
+  before the start there is no data (missing ≠ 0).
 - `historical_observations` is strictly increasing by date and may be empty (new resource).
 - `series.aggregation_level`: `PRODUCT` (`resource_id` set) or `CATEGORY` (`resource_id` null, `category_code` =
   ATC prefix; all products in the category summed). `category_code` may be null for products without one.
 - `location_id` null = all locations of the organization aggregated.
-- `inventory` is context only: physical stock, reserved stock, shortest current supplier lead time (null if
-  unknown) and open expected deliveries (not physical stock).
+- `inventory` is context only, **as at the end of the cutoff day** (consumption recorded after the cutoff is added
+  back): physical stock, reserved stock, lead time and open expected deliveries (not physical stock; `overdue: true`
+  when the expected date is on or before the cutoff and it has not arrived). In 1.0 the lead time is the shortest
+  current supplier offer (null if none); in 2.0 it is the planning policy's (see below).
+- Reusable medical equipment is never sent (it needs capacity planning, not consumption forecasts); the backend
+  answers 422 itself.
 - `context` fields are all optional; the backend does not collect them yet and sends nulls.
 
 ### Forecast request
@@ -238,3 +243,296 @@ when the goods are received. Accepting a TRANSFER is executed by a user-recorded
 If the ML service fails (connection error, timeout, HTTP ≥ 400, non-JSON, schema violation), the backend
 returns HTTP 502 to its client with the reason and stores nothing. The ML service should return HTTP 422 with a
 message for requests it cannot handle (e.g. too little history), rather than inventing numbers.
+
+---
+
+# Contract 2.0 (agreed with person 2, 10.12.2026)
+
+Version 2.0 keeps every 1.0 field and adds what the ML side needs for calibrated planning. The backend sends the
+version set by `ML_SCHEMA_VERSION` (default `1.0`); `/ml/forecast` accepts both during the migration. Fields that
+exist only in 2.0 are **not sent** in a 1.0 request. A response must carry the same `schema_version` as the request.
+
+## Conventions (both sides)
+
+- **Planning cutoff** `as_of_date`: the last completed day (yesterday, local time of the institution). History and
+  stock are both as at the end of that day; `forecast_date = as_of_date + 1`, and `daily_forecast[0]` is that day.
+  An optimization uses forecasts made at the **same cutoff** for the recipient and every donor (the morning run
+  makes all forecasts first, then all optimizations); a stale forecast is never mixed with a fresh snapshot.
+- **Expiry date = last usable day.** A batch with `expiry_date` 2026-12-12 is usable through 12.12 and gone on
+  13.12 (compare `expiry < day` for "expired"). *Note for the ML side: the V2 draft still defines expiry as the first
+  unusable day; the draft, the simulator/Digital Twin comparisons (`expiry <= date` → `expiry < date`) and the FEFO
+  tests need to change to this convention.*
+- **Overdue deliveries** are sent with `overdue: true`; the ML side does not count them as arriving.
+- **Planning policy** per resource and location, inherited from the resource's default. Only a complete policy is
+  sent; with any value missing `planning_policy` is `null` and the request is forecast-only (no calibration, no
+  purchase plan). Nothing is defaulted silently. The lead time is a planning parameter of the institution, not a
+  supplier's: `lead_time_source` says where it came from (`INSTITUTION`, `HISTORICAL_ESTIMATE`, or the temporary,
+  labelled `SUPPLIER_OFFER_ESTIMATE`). Values 1–30 days.
+- **Batches** (`tracks_expiry: true`): all batches with unreserved stock at the cutoff, expired ones included; their
+  sum equals `available_stock`.
+- **Not sent to the ML planner**: reusable equipment (422 on the ML side if it arrives anyway). CATEGORY and
+  organization-wide series stay forecast-only, with homogeneous units.
+- **Errors**: insufficient or invalid data → 422 with a message. Valid data but no feasible action → 200 with empty
+  `recommendations`, a warning and, where it applies, an alert. Anything else is a 5xx; the backend reports any
+  failure or contract violation as 502 and stores nothing.
+
+## Forecast 2.0
+
+Request additions: `as_of_date`, `planning_policy` (or null), and `inventory.lead_time_days` = the policy's lead
+time (null without a complete policy).
+
+```json
+{
+  "schema_version": "2.0",
+  "request_id": "fc-7b1e0c9a2d4f6e88",
+  "frequency": "DAILY",
+  "series": {
+    "resource_id": 12,
+    "category_code": "N02BE01",
+    "aggregation_level": "PRODUCT",
+    "measurement_type": "CONSUMPTION",
+    "unit": "packages",
+    "source": "INVENTORY_HISTORY"
+  },
+  "location_id": 1,
+  "historical_observations": [
+    {"date": "2026-11-01", "quantity": 13},
+    {"date": "2026-11-02", "quantity": 11},
+    {"date": "2026-11-03", "quantity": 0},
+    {"date": "2026-11-04", "quantity": 12}
+  ],
+  "forecast_horizons": [7, 14, 30],
+  "inventory": {
+    "current_stock": 64,
+    "reserved_stock": 4,
+    "available_stock": 60,
+    "lead_time_days": 4,
+    "expected_deliveries": [
+      {"delivery_id": 31, "supplier_id": 5, "expected_date": "2026-11-03", "quantity": 40, "status": "IN_TRANSIT",
+       "overdue": true},
+      {"delivery_id": 35, "supplier_id": 8, "expected_date": "2026-11-09", "quantity": 50, "status": "PENDING",
+       "overdue": false}
+    ]
+  },
+  "metadata": {"history_days": 90, "as_of_date": "2026-11-04"},
+  "as_of_date": "2026-11-04",
+  "planning_policy": {
+    "criticality": "HIGH",
+    "minimum_required_stock": 10,
+    "coverage_days": 7,
+    "tracks_expiry": true,
+    "lead_time_source": "INSTITUTION"
+  }
+}
+```
+
+(The real series holds at least 28 consecutive completed days; 180+ for calibration. Shortened here.)
+
+Response additions, all in `metadata`: `forecast_date`, `daily_forecast` (at least the longest horizon; 30 days),
+`raw_daily_forecast`, `calibration` (null with a warning when there is no policy or too little data) and `warnings`.
+Each `predicted_quantity` must equal the sum of the first `horizon_days` daily values. Cumulative bounds stay null
+until a valid cumulative calibration exists (daily quantiles do not add up). The backend rejects (502) a response
+whose `forecast_date` is not the day after the cutoff, whose daily series is too short or does not add up, or whose
+calibration is for another lead time, criticality or minimum stock than the one sent.
+
+```json
+{
+  "schema_version": "2.0",
+  "request_id": "fc-7b1e0c9a2d4f6e88",
+  "series": {"resource_id": 12, "category_code": "N02BE01", "aggregation_level": "PRODUCT"},
+  "forecast": [
+    {"horizon_days": 7, "predicted_quantity": 81.9, "lower_bound": null, "upper_bound": null},
+    {"horizon_days": 14, "predicted_quantity": 164.5, "lower_bound": null, "upper_bound": null},
+    {"horizon_days": 30, "predicted_quantity": 357.1, "lower_bound": null, "upper_bound": null}
+  ],
+  "model": {"name": "amazon/chronos-bolt-tiny", "version": "2.0", "is_simulated": false},
+  "generated_at": "2026-11-05T06:00:04Z",
+  "metadata": {
+    "forecast_date": "2026-11-05",
+    "daily_forecast": [12.4, 12.1, 11.8, 12.6, 13.0, 10.2, 9.8, 12.5, 12.2, 11.9, 12.7, 13.1, 10.3, 9.9, 12.6, 12.3, 12.0, 12.8, 13.2, 10.4, 10.0, 12.7, 12.4, 12.1, 12.9, 13.3, 10.5, 10.1, 12.8, 12.5],
+    "raw_daily_forecast": [11.92, 11.63, 11.35, 12.12, 12.5, 9.81, 9.42, 12.02, 11.73, 11.44, 12.21, 12.6, 9.9, 9.52, 12.12, 11.83, 11.54, 12.31, 12.69, 10.0, 9.62, 12.21, 11.92, 11.63, 12.4, 12.79, 10.1, 9.71, 12.31, 12.02],
+    "calibration": {
+      "alpha": 0.4,
+      "historical_bias": 0.04,
+      "backtesting_windows": 30,
+      "lead_time_days": 4,
+      "criticality": "HIGH",
+      "minimum_required_stock": 10,
+      "safety_stock": 18,
+      "reorder_point": 66.9,
+      "safety_stock_details": {
+        "safety_stock": 18,
+        "statistical_stock": 18,
+        "service_level": 0.99,
+        "sample_size": 15,
+        "method": "EMPIRICAL_ERROR_QUANTILE",
+        "limited_data": true
+      }
+    },
+    "warnings": ["limited_data: 15 calibration samples; high service levels are not proven by them"]
+  }
+}
+```
+
+The backend keeps the whole call in `forecast_runs` (daily and raw series, calibration, the policy and lead time
+sent, warnings, model, cutoff) and the horizon totals in `forecasts`.
+
+## Optimization 2.0
+
+Request additions: `planning_policy` (required for a plan; null gives an empty plan with a warning),
+`forecast.daily_forecast` and `forecast.calibration` (from the stored run at the same cutoff), and for each donor in
+`other_locations`: its own `forecast_date`, `daily_forecast`, `safety_stock` (from its calibration),
+`forecast_request_id`, `batches` and `expected_deliveries`. A donor without a forecast at that cutoff is sent with
+those fields null and must be skipped (and reported in `skipped_locations`). `supplier_offers` is deprecated and sent
+empty: the ML side no longer chooses a supplier.
+
+```json
+{
+  "schema_version": "2.0",
+  "request_id": "opt-2d9f4b7c1a3e5f60",
+  "as_of_date": "2026-11-04",
+  "resource": {"resource_id": 12, "name": "Paracetamol 500 mg tablets", "category": "MEDICINE",
+               "unit": "packages", "category_code": "N02BE01"},
+  "location": {"location_id": 1, "name": "Emergency Department Store"},
+  "planning_policy": {"criticality": "HIGH", "minimum_required_stock": 10, "coverage_days": 7,
+                      "tracks_expiry": true, "lead_time_source": "INSTITUTION"},
+  "forecast": {
+    "frequency": "DAILY",
+    "forecast_date": "2026-11-05",
+    "points": [
+      {"horizon_days": 7, "predicted_quantity": 81.9, "lower_bound": null, "upper_bound": null},
+      {"horizon_days": 14, "predicted_quantity": 164.5, "lower_bound": null, "upper_bound": null},
+      {"horizon_days": 30, "predicted_quantity": 357.1, "lower_bound": null, "upper_bound": null}
+    ],
+    "model": {"name": "amazon/chronos-bolt-tiny", "version": "2.0", "is_simulated": false},
+    "request_id": "fc-7b1e0c9a2d4f6e88",
+    "daily_forecast": [12.4, 12.1, 11.8, 12.6, 13.0, 10.2, 9.8, 12.5, 12.2, 11.9, 12.7, 13.1, 10.3, 9.9, 12.6, 12.3, 12.0, 12.8, 13.2, 10.4, 10.0, 12.7, 12.4, 12.1, 12.9, 13.3, 10.5, 10.1, 12.8, 12.5],
+    "calibration": {
+      "alpha": 0.4, "historical_bias": 0.04, "backtesting_windows": 30, "lead_time_days": 4, "criticality": "HIGH",
+      "minimum_required_stock": 10, "safety_stock": 18, "reorder_point": 66.9,
+      "safety_stock_details": {"safety_stock": 18, "statistical_stock": 18, "service_level": 0.99, "sample_size": 15,
+                               "method": "EMPIRICAL_ERROR_QUANTILE", "limited_data": true}
+    }
+  },
+  "inventory": {
+    "current_stock": 64,
+    "reserved_stock": 4,
+    "available_stock": 60,
+    "lead_time_days": 4,
+    "expected_deliveries": [
+      {"delivery_id": 31, "supplier_id": 5, "expected_date": "2026-11-03", "quantity": 40, "status": "IN_TRANSIT",
+       "overdue": true}
+    ]
+  },
+  "batches": [
+    {"batch_id": 7, "batch_number": "PARA-2611-0003", "expiry_date": "2026-11-10", "available_quantity": 20},
+    {"batch_id": 9, "batch_number": "PARA-2611-0007", "expiry_date": "2027-09-01", "available_quantity": 40}
+  ],
+  "supplier_offers": [],
+  "other_locations": [
+    {
+      "location_id": 2,
+      "name": "Central Pharmacy Warehouse",
+      "available_stock": 300,
+      "forecast_date": "2026-11-05",
+      "daily_forecast": [4.13, 4.03, 3.93, 4.2, 4.33, 3.4, 3.27, 4.17, 4.07, 3.97, 4.23, 4.37, 3.43, 3.3, 4.2, 4.1, 4.0, 4.27, 4.4, 3.47, 3.33, 4.23, 4.13, 4.03, 4.3, 4.43, 3.5, 3.37, 4.27, 4.17],
+      "safety_stock": 25,
+      "forecast_request_id": "fc-91c0aa3e5d7b2f14",
+      "batches": [
+        {"batch_id": 20, "batch_number": "PARA-2610-0011", "expiry_date": "2027-06-30", "available_quantity": 300}
+      ],
+      "expected_deliveries": []
+    },
+    {
+      "location_id": 3,
+      "name": "Surgery Ward Store",
+      "available_stock": 15,
+      "forecast_date": null,
+      "daily_forecast": null,
+      "safety_stock": null,
+      "forecast_request_id": null,
+      "batches": [
+        {"batch_id": 22, "batch_number": "PARA-2610-0014", "expiry_date": "2027-03-31", "available_quantity": 15}
+      ],
+      "expected_deliveries": []
+    }
+  ],
+  "metadata": {}
+}
+```
+
+Response rules in 2.0 (in addition to 1.0):
+
+- `PURCHASE`: `supplier_id` **must be null**. The user chooses the supplier when accepting; the backend offers the
+  current offers with cost and lead time, and warns when the chosen supplier is slower than the planning lead time.
+- `TRANSFER`: the source must be one of the donors sent; `expected_impact.batches = [{"batch_id", "quantity"}]`
+  names batches the donor holds, each within its available quantity, and for batch-tracked resources the quantities
+  add up to `suggested_quantity`. `expected_impact.donor_remains_safe` states that the donor keeps its own
+  forecast need and safety stock. Same-day transfer is an MVP planning assumption.
+- Recommendations are for the requested destination only.
+- `metadata` (all optional): `initial_risk` and `final_risk` (without / with the plan), `expected_impact` of the plan,
+  `warnings`, `skipped_locations` (`[{"location_id", "reason"}]`), `reorder_point`. Risks and impacts are
+  conditional estimates: they assume the forecast and that every action of the plan is carried out.
+- `PREDICTED_SHORTAGE` when the simulation predicts unmet demand (say when and how much). When a regular purchase
+  arrives too late, also a warning for urgent human review. Falling below the safety stock without a shortage is a
+  precise warning, not a shortage alert. Expiry, delay and current low-stock alerts stay backend rules.
+
+```json
+{
+  "schema_version": "2.0",
+  "request_id": "opt-2d9f4b7c1a3e5f60",
+  "recommendations": [
+    {
+      "recommendation_type": "TRANSFER",
+      "resource_id": 12,
+      "destination_location_id": 1,
+      "source_location_id": 2,
+      "supplier_id": null,
+      "suggested_quantity": 60,
+      "safety_stock": 18,
+      "order_by": "2026-11-05",
+      "reason": "Central keeps its own 11-day need and safety stock after giving 60 packages.",
+      "expected_impact": {"batches": [{"batch_id": 20, "quantity": 60}], "donor_remains_safe": true}
+    },
+    {
+      "recommendation_type": "PURCHASE",
+      "resource_id": 12,
+      "destination_location_id": 1,
+      "source_location_id": null,
+      "supplier_id": null,
+      "suggested_quantity": 90,
+      "safety_stock": 18,
+      "order_by": "2026-11-06",
+      "reason": "Forecast demand over lead time plus coverage exceeds usable stock after the transfer.",
+      "expected_impact": {"arrives_by": "2026-11-08", "planning_lead_time_days": 4}
+    }
+  ],
+  "alerts": [
+    {"alert_type": "PREDICTED_SHORTAGE", "severity": "HIGH", "resource_id": 12, "location_id": 1,
+     "title": "Paracetamol predicted to run out on 2026-11-08",
+     "description": "About 30 packages of demand unmet from 2026-11-08 without action."}
+  ],
+  "model": {"name": "EXAMPLE_OPTIMIZER", "version": "2.0", "is_simulated": false},
+  "generated_at": "2026-11-05T06:01:10Z",
+  "metadata": {
+    "initial_risk": {"stockout_date": "2026-11-08", "shortage_quantity": 30},
+    "final_risk": {"stockout_date": null, "shortage_quantity": 0},
+    "expected_impact": {"transferred": 60, "purchased": 90},
+    "warnings": ["Overdue delivery 31 is not counted as available."],
+    "skipped_locations": [{"location_id": 3, "reason": "no forecast at the cutoff"}],
+    "reorder_point": 66.9
+  }
+}
+```
+
+The backend stores the plan-level metadata in `optimization_runs` (also for an empty plan) and shows it next to the
+recommendations. When the user rejects or changes one action of a plan, the plan's other undecided actions are
+flagged for review; rejecting a TRANSFER also recomputes the pair without that donor.
+
+## Phase 0 (now)
+
+Person 2's service currently offers `GET /health` and `POST /ml/forecast` (1.0). It runs as the `ml` container
+(`docker-compose.ml.yml`, `start.ps1 -WithML`, see [ml/README.md](../ml/README.md)); the backend uses it for
+forecasts (`ML_CLIENT=http`) and the marked mock for optimization (`ML_OPTIMIZE_CLIENT=mock`). The backend side of
+2.0 (above) is implemented and tested against a fake HTTP service and the 2.0 mock; switching is
+`ML_SCHEMA_VERSION=2.0` once the ML service accepts it.

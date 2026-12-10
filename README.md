@@ -11,6 +11,7 @@ backend/    FastAPI + SQLAlchemy 2 + Alembic (Python 3.12)
 frontend/   React 19 + TypeScript + Vite + Tailwind + Recharts
 docs/       SPEC.md (requirements), DECISIONS.md (design decisions), ML_CONTRACT.md (backend <-> ML JSON contract)
 docker-compose.yml   PostgreSQL + backend + frontend in containers; start.ps1 starts them with one command
+docker-compose.ml.yml + ml/   optional ML service (person 2's forecasting model) as a fourth container
 ```
 
 ## Run with Docker (one command)
@@ -39,6 +40,21 @@ If `.env` is already filled in, `docker compose up -d --build` alone does the sa
 
 The containers use their own database. A local PostgreSQL and the local development setup below are not affected and can run at the same time (on ports 8000 and 5173).
 
+### With the real forecasting model
+
+```powershell
+.\start.ps1 -WithML
+```
+
+This adds the `ml` container. It runs person 2's forecasting service with the `amazon/chronos-bolt-tiny` model, and everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. The image is then built with no network access.
+
+In this mode:
+
+- Forecasts come from the model and are **not** marked simulated.
+- Recommendations still come from the marked mock, because the ML service has no optimizer endpoint yet.
+
+Stop it with `docker compose -f docker-compose.yml -f docker-compose.ml.yml down`. Details and measured timings are in [ml/README.md](ml/README.md).
+
 ## Run locally for development (tested on Windows 10)
 
 ### Prerequisites
@@ -65,7 +81,7 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 copy .env.example .env      # then set the password in DATABASE_URL and TEST_DATABASE_URL, and JWT_SECRET
 .venv\Scripts\python -m alembic upgrade head
-.venv\Scripts\python -m app.seed --reset      # synthetic demo data (120 days of history)
+.venv\Scripts\python -m app.seed --reset      # synthetic demo data (210 days of history, synthetic planning policies)
 .venv\Scripts\python -m app.cli create-admin  # first administrator; asks for the password
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
@@ -124,6 +140,8 @@ All settings come from environment variables or `backend/.env`; see `backend/.en
 | `APP_ENV` | `development`, `test` or `production` |
 | `ML_CLIENT` | `mock` (simulated results) or `http` (real ML service) |
 | `ML_SERVICE_URL`, `ML_TIMEOUT_SECONDS` | Address and timeout of the ML service when `ML_CLIENT=http` |
+| `ML_OPTIMIZE_CLIENT` | `same` (default), or `mock` to keep optimization simulated while forecasts come from the ML service |
+| `ML_SCHEMA_VERSION` | ML contract version sent: `1.0` (default) or `2.0` (planning policy, calibration, donor forecasts) |
 | `EXPIRY_WARNING_DAYS` | How early "expiring soon" alerts are raised (default 30) |
 | `CURRENCY` | Currency label for stock value (default RSD) |
 | `DAILY_REFRESH_ENABLED` | Run "refresh all recommendations" automatically every day (default true) |
@@ -139,17 +157,24 @@ In `production` the mock is refused unless `ALLOW_MOCK_ML_IN_PRODUCTION=true`.
 
 ## Connecting a real ML component
 
-The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_client.py`). The real service has to implement two JSON endpoints, `POST {ML_SERVICE_URL}/ml/forecast` and `POST {ML_SERVICE_URL}/ml/optimize`, as described in `docs/ML_CONTRACT.md`, with example payloads that the tests validate. Then set `ML_CLIENT=http` and `ML_SERVICE_URL`. Nothing else changes: results are stored with the model name and version, `request_id` and `is_simulated=false`.
+The backend talks to ML only through `MLClient` (`backend/app/integrations/ml_client.py`). The real service has to implement two JSON endpoints, `POST {ML_SERVICE_URL}/ml/forecast` and `POST {ML_SERVICE_URL}/ml/optimize`. Both are described in `docs/ML_CONTRACT.md`, versions 1.0 and 2.0, with example payloads that the tests validate. Then set `ML_CLIENT=http` and `ML_SERVICE_URL`. Nothing else changes: results are stored with the model name and version, `request_id` and `is_simulated=false`.
+
+Contract 2.0 has its own setting, `ML_SCHEMA_VERSION=2.0`. It adds:
+
+- the cutoff and the **planning policy** of each resource and location (the admin page **Planning policies**);
+- the daily forecast with its calibration (safety stock, reorder point), stored per run in `forecast_runs`;
+- donor forecasts made at the same cutoff;
+- purchase proposals **without** a supplier: the user picks one when accepting, from the current offers with cost and lead time.
 
 ## How the main flow works
 
 1. **Receipt.** A receipt creates the batch (medicines need a batch number and expiry date; equipment is counted by quantity) and increases the balance. It also writes a stock movement in the same transaction.
 2. **Consumption.** Consumption takes from the batch that expires first (or from a chosen batch). Stock can never go negative.
-3. **Forecast.** Generating a forecast sends the consumption history to the ML component and stores the 7/14/30-day results.
+3. **Forecast.** Generating a forecast sends the consumption history up to the **planning cutoff** to the ML component and stores the 7/14/30-day results. The cutoff is the last completed day, yesterday. Stock is also taken as at the end of that day, and deliveries that should already have arrived are flagged as overdue. Reusable equipment is not forecast or optimized; it is ordered by hand through purchase orders.
 4. **Recommendations.** "Get recommendations" sends the forecast, stock, batches, supplier offers and other locations' stock to the optimizer and stores its PURCHASE or TRANSFER suggestions. A new run supersedes older PENDING suggestions for the same resource and location; suggestions a person modified are kept next to the newer one, and accepting either supersedes the other.
 5. **Decision.** Accepting a PURCHASE creates a purchase order and an expected delivery, but stock changes only when the delivery is received. Accepting a TRANSFER changes nothing until the transfer is carried out.
 6. **Alerts.** Rule alerts (low stock, expiring soon, delayed delivery) are re-evaluated after every change; "Re-check alerts now" re-evaluates them on demand for conditions caused only by time passing. ML alerts come from optimization runs. An alert and an open recommendation for the same resource at the same location are linked: the alert lists it as a "Suggested action" (with Accept), the recommendation lists the alert as "Related alert".
-7. **Refresh all.** "Refresh all recommendations" (Recommendations tab) runs forecast + optimization for every active resource at every location that has stock or movements; one failing pair does not stop the rest. The same job runs automatically every day at `DAILY_REFRESH_TIME`; if the backend was not running at that time, it runs as soon as the backend starts that day (catch-up). Each run is recorded in `job_runs`; a database advisory lock and a unique row per day prevent overlapping or repeated runs, also with several backend processes.
+7. **Refresh all.** "Refresh all recommendations" (Recommendations tab) works in two passes over every active consumable resource at every location that has stock or movements. It first makes every forecast at one cutoff, then runs every optimization with those forecasts, so donors' forecasts are from the same day. One failing pair does not stop the rest. The same job runs automatically every day at `DAILY_REFRESH_TIME`; if the backend was not running at that time, it runs as soon as the backend starts that day (catch-up). Each run is recorded in `job_runs`; a database advisory lock and a unique row per day prevent overlapping or repeated runs, also with several backend processes.
 8. **Needs attention.** The dashboard starts with open alerts and recommendations waiting for a decision, with their actions in place; the badge on "Alerts & Recommendations" counts open alerts plus undecided recommendations.
 9. **Order requests.** A local user asks for a quantity of a resource for their location. Administrators are notified and see the request on the **Order requests** board (also counted on the dashboard). Approving picks a supplier with a current offer and creates the purchase order and expected delivery in one transaction. Rejecting requires a reason. The requester is notified either way.
 10. **Notifications.** The bell next to the app name shows unread notifications: new alerts (to administrators and that location's users), new order requests, decisions on requests, and new recommendations from a refresh run (one per run).

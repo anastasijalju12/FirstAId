@@ -26,8 +26,8 @@ def doc_examples() -> list[dict]:
 
 def test_doc_examples_match_schemas():
     examples = doc_examples()
-    assert len(examples) == 4
-    fr, fresp, orq, oresp = examples
+    assert len(examples) == 8
+    fr, fresp, orq, oresp = examples[:4]
     ForecastRequest.model_validate(fr)
     ForecastResponse.model_validate(fresp)
     OptimizationRequest.model_validate(orq)
@@ -108,3 +108,28 @@ def test_mock_is_refused_in_production():
              database_url="postgresql+psycopg://x@y/z")
     with pytest.raises(ValidationError, match="ML_SERVICE_URL"):
         Settings(ml_client="http", ml_service_url=None, database_url="postgresql+psycopg://x@y/z")
+
+
+def test_v2_doc_examples_pass_the_backend_checks():
+    """The 2.0 examples are what the backend sends and accepts: same checks as on a live response."""
+    from app.services import forecast_service, recommendation_service
+
+    fr, fresp, orq, oresp = doc_examples()[4:]
+    request = ForecastRequest.model_validate(fr)
+    assert request.schema_version == "2.0" and request.planning_policy.criticality == "HIGH"
+    meta = forecast_service._validate_response(request, ForecastResponse.model_validate(fresp))
+    assert meta.calibration.safety_stock == 18 and len(meta.daily_forecast) == 30
+    # A 1.0 request never carries the 2.0 fields.
+    assert "planning_policy" not in ForecastRequest.model_validate(doc_examples()[0]).to_wire()
+
+    opt = OptimizationRequest.model_validate(orq)
+    assert opt.supplier_offers == [] and opt.forecast.calibration.reorder_point == 66.9
+    assert opt.other_locations[1].daily_forecast is None  # donor without a forecast: the ML side skips it
+    resp = OptimizationResponse.model_validate(oresp)
+    for p in resp.recommendations:
+        if p.recommendation_type.value == "TRANSFER":
+            recommendation_service._validate_transfer_batches(opt, p)
+        else:
+            assert p.supplier_id is None
+    v1_wire = OptimizationRequest.model_validate({**orq, "schema_version": "1.0"}).to_wire()
+    assert "planning_policy" not in v1_wire and "daily_forecast" not in v1_wire["other_locations"][0]
