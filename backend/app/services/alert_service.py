@@ -107,6 +107,25 @@ def _upsert(db: Session, fingerprint: str, **fields) -> tuple[Alert, bool]:
     return alert, True
 
 
+def resolve_stale_simulated_ml_alerts(db: Session, resource_id: int, location_id: int, keep: list[Alert]) -> int:
+    """After a real ML run for a pair: resolve the mock's ML alerts for it that the real run did not raise again
+    (no commit). A simulated alert must not outlive the mock that raised it."""
+    keep_ids = {a.id for a in keep}
+    stale = [
+        a for a in db.scalars(
+            select(Alert).where(
+                Alert.source == AlertSource.ML, Alert.is_simulated, Alert.status.in_(UNRESOLVED),
+                Alert.resource_id == resource_id, Alert.location_id == location_id,
+            )
+        )
+        if a.id not in keep_ids
+    ]
+    for alert in stale:
+        alert.status = AlertStatus.RESOLVED
+        alert.resolved_at = utcnow()
+    return len(stale)
+
+
 def add_ml_alerts(db: Session, proposals: list[AlertProposal], *, is_simulated: bool) -> list[Alert]:
     """Store ML-proposed alerts (no commit)."""
     alerts = []

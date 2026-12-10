@@ -268,3 +268,53 @@ def test_failed_forecast_skips_that_pair_but_not_the_others(client, stocked, wor
                                           ("optimize", world["ward"])]
     [donor] = ml.calls[-1][2].other_locations
     assert donor.daily_forecast is None
+
+
+class RealLikeML(MockMLClient):
+    """The mock's numbers, labelled as a real ML service (not simulated) and raising no alerts."""
+
+    is_simulated = False
+
+    @staticmethod
+    def _real(resp, **extra):
+        return resp.model_copy(update={"model": resp.model.model_copy(update={"name": "REAL", "is_simulated": False}),
+                                       **extra})
+
+    async def forecast(self, request):
+        return self._real(await super().forecast(request))
+
+    async def optimize(self, request):
+        return self._real(await super().optimize(request), alerts=[])
+
+
+def test_daily_run_made_by_the_mock_is_redone_with_the_real_ml(client, stocked, world, db):
+    """A first start with -MockML, then a normal start the same day: the simulated results must not stay
+    (owner's report, 10.12.2026: real forecasts next to SIMULATED recommendations and alerts)."""
+    from app.models import Alert, Recommendation
+    from app.models.enums import AlertSource, AlertStatus, AlertType, RecommendationStatus
+    from app.schemas.ml import AlertProposal
+    from app.services import alert_service
+
+    first = asyncio.run(refresh_service.run(MockMLClient(), JobTrigger.SCHEDULED, now=at(10)))
+    assert first.summary["is_simulated"] is True
+    alert_service.add_ml_alerts(db, [AlertProposal(
+        alert_type=AlertType.PREDICTED_SHORTAGE, resource_id=stocked["med"]["id"], location_id=world["ward"],
+        severity="HIGH", title="Mock shortage", description="from the mock")], is_simulated=True)
+    db.commit()
+    db.expire_all()
+    assert db.scalars(select(Recommendation).where(Recommendation.is_simulated,
+                                                   Recommendation.status == RecommendationStatus.PENDING)).all()
+
+    # The mock again the same day: nothing to do. The real ML: today's run is made again.
+    assert asyncio.run(refresh_service.run(MockMLClient(), JobTrigger.SCHEDULED, now=at(10, 5))) is None
+    again = asyncio.run(refresh_service.run(RealLikeML(), JobTrigger.SCHEDULED, now=at(10, 10)))
+    assert again is not None and again.status == JobStatus.SUCCEEDED and again.summary["is_simulated"] is False
+    assert asyncio.run(refresh_service.run(RealLikeML(), JobTrigger.SCHEDULED, now=at(10, 15))) is None
+    assert len(runs(db)) == 1  # the same day's row, re-opened
+
+    db.expire_all()
+    pending = db.scalars(select(Recommendation).where(Recommendation.status == RecommendationStatus.PENDING)).all()
+    assert pending and not any(r.is_simulated for r in pending)
+    mock_alert = db.scalars(select(Alert).where(Alert.title == "Mock shortage")).one()
+    assert mock_alert.status == AlertStatus.RESOLVED and mock_alert.source == AlertSource.ML
+    assert not db.scalars(select(Alert).where(Alert.is_simulated, Alert.status != AlertStatus.RESOLVED)).all()

@@ -399,6 +399,8 @@ async def optimize(
         db.add(rec)
         recs.append(rec)
     alerts = alert_service.add_ml_alerts(db, response.alerts, is_simulated=is_simulated)
+    if not is_simulated:
+        alert_service.resolve_stale_simulated_ml_alerts(db, req.resource_id, req.location_id, alerts)
     warnings = meta.warnings if meta else []
     db.add(OptimizationRun(
         request_id=request.request_id, schema_version=request.schema_version, resource_id=req.resource_id,

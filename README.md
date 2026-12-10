@@ -65,7 +65,7 @@ Details, tests and measured timings are in [ml-service/docker/README.md](ml-serv
 .\start.ps1 -MockML
 ```
 
-This starts the app without the `ml` container (`docker-compose.mock.yml`). Forecasts and recommendations then come from the built-in mock: fixed rules, every result marked **SIMULATED**. Use it only when the ML service cannot run. `.\start.ps1` switches back. Data made in this mode stays marked SIMULATED.
+This starts the app without the `ml` container (`docker-compose.mock.yml`). Forecasts and recommendations then come from the built-in mock: fixed rules, every result marked **SIMULATED**. Use it only when the ML service cannot run. `.\start.ps1` switches back. After that, the first daily check redoes a daily run that the mock made the same day, so simulated recommendations and the mock's ML alerts are replaced. Older history made in this mode stays marked SIMULATED.
 
 ## Run locally for development (tested on Windows 10)
 

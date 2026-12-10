@@ -185,8 +185,12 @@ async def refresh_all(ml: MLClient, *, as_of: date) -> dict:
 # ---------------------------------------------------------------- job runs
 
 
-def _start_row(trigger: JobTrigger, run_date: date) -> int | None:
-    """Create (or, for a failed daily run, re-open) the job_runs row. None = nothing to do. Caller holds the lock."""
+def _start_row(trigger: JobTrigger, run_date: date, *, simulated: bool = False) -> int | None:
+    """Create (or, for a failed daily run, re-open) the job_runs row. None = nothing to do. Caller holds the lock.
+
+    A daily run made by the mock does not count as done once the real ML service is configured: it is re-opened, so
+    the simulated forecasts, recommendations and alerts are replaced the same day (e.g. a first start with -MockML,
+    then a normal start)."""
     with get_sessionmaker()() as db:
         if trigger == JobTrigger.SCHEDULED:
             row = db.scalars(
@@ -195,8 +199,12 @@ def _start_row(trigger: JobTrigger, run_date: date) -> int | None:
                 )
             ).one_or_none()
             if row is not None:
-                if row.status in (JobStatus.SUCCEEDED, JobStatus.PARTIAL):
+                made_by_mock = bool((row.summary or {}).get("is_simulated"))
+                if row.status in (JobStatus.SUCCEEDED, JobStatus.PARTIAL) and not (made_by_mock and not simulated):
                     return None  # today's run is done
+                if row.status in (JobStatus.SUCCEEDED, JobStatus.PARTIAL):
+                    log.info("Today's daily run was made by the mock ML; running it again with the real ML service")
+                    row.attempts = 0
                 # FAILED, or RUNNING left behind by a crashed process (we hold the lock, so nobody runs it).
                 if row.attempts >= MAX_DAILY_ATTEMPTS:
                     return None
@@ -245,7 +253,7 @@ async def run(ml: MLClient, trigger: JobTrigger, *, now: datetime | None = None)
             if trigger == JobTrigger.MANUAL:
                 raise RefreshAlreadyRunning("A refresh of all recommendations is already running; try again shortly")
             return None
-        job_id = _start_row(trigger, now.date())
+        job_id = _start_row(trigger, now.date(), simulated=ml.is_simulated)
         if job_id is None:
             return None
         log.info("Refresh all recommendations started (%s, %s)", trigger.value, now.isoformat())

@@ -445,3 +445,17 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
     samples × (1 − service level) ≥ 5, which 15 samples never meet above a 67% service level. So with the current
     ML code this note is on every calibrated forecast. It is an honest caveat, not an error. Left as it is.
   - **Test:** `test_forecast_sends_up_to_a_year_of_history_by_default`.
+- **decision** (owner's report from a second machine, 10.12.2026: real forecasts next to SIMULATED recommendations
+  and alerts) A daily run made by the mock no longer counts as today's run once the real ML is configured.
+  - **Cause, reproduced on a fresh clone:** a first start with `-MockML` made today's daily run with the mock. A
+    normal start later the same day found today's run done and did not repeat it. Forecasts made by hand afterwards
+    were real, but the recommendations and alerts stayed simulated until the next day. A normal first start was
+    already clean (nothing simulated). The seed never uses the mock.
+  - **Fix:** the scheduled run re-opens today's row when it was simulated and the current client is real. After a
+    real run for a pair, the mock's unresolved ML alerts for that pair that the real run did not raise again are
+    resolved. Pending simulated recommendations are superseded by the normal rules. Labels stay truthful: nothing
+    the mock made is relabelled as real.
+  - **Also fixed (found while reproducing):** after the backend container was recreated (for example on switching
+    between `-MockML` and a normal start), nginx kept the old backend address and answered 502, so `start.ps1`
+    waited 10 minutes. nginx now resolves `backend` through Docker's DNS every 10 s.
+  - **Test:** `test_daily_run_made_by_the_mock_is_redone_with_the_real_ml`.
