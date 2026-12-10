@@ -39,5 +39,8 @@ ADMIN CREDS*
 *CREDS*.txt
 *creds*.txt
 
-# ML image inputs fetched by ml/vendor.py (large, reproducible)
-ml/vendor/
+# Optional offline inputs of the ML image (ml-service/docker/vendor.py; large, reproducible)
+ml-service/vendor/*
+!ml-service/vendor/README.md
+# Output of the Digital Twin script
+ml-service/src/ml/simulation_results.json

@@ -1,0 +1,81 @@
+{
+  "schema_version": "2.0",
+  "request_id": "opt-2d9f4b7c1a3e5f60",
+  "recommendations": [
+    {
+      "recommendation_type": "TRANSFER",
+      "resource_id": 12,
+      "destination_location_id": 1,
+      "source_location_id": 2,
+      "supplier_id": null,
+      "suggested_quantity": 60,
+      "safety_stock": 18,
+      "order_by": "2026-11-05",
+      "reason": "Central keeps its own 11-day need and safety stock after giving 60 packages.",
+      "expected_impact": {
+        "batches": [
+          {
+            "batch_id": 20,
+            "quantity": 60
+          }
+        ],
+        "donor_remains_safe": true
+      }
+    },
+    {
+      "recommendation_type": "PURCHASE",
+      "resource_id": 12,
+      "destination_location_id": 1,
+      "source_location_id": null,
+      "supplier_id": null,
+      "suggested_quantity": 90,
+      "safety_stock": 18,
+      "order_by": "2026-11-06",
+      "reason": "Forecast demand over lead time plus coverage exceeds usable stock after the transfer.",
+      "expected_impact": {
+        "arrives_by": "2026-11-08",
+        "planning_lead_time_days": 4
+      }
+    }
+  ],
+  "alerts": [
+    {
+      "alert_type": "PREDICTED_SHORTAGE",
+      "severity": "HIGH",
+      "resource_id": 12,
+      "location_id": 1,
+      "title": "Paracetamol predicted to run out on 2026-11-08",
+      "description": "About 30 packages of demand unmet from 2026-11-08 without action."
+    }
+  ],
+  "model": {
+    "name": "EXAMPLE_OPTIMIZER",
+    "version": "2.0",
+    "is_simulated": false
+  },
+  "generated_at": "2026-11-05T06:01:10Z",
+  "metadata": {
+    "initial_risk": {
+      "stockout_date": "2026-11-08",
+      "shortage_quantity": 30
+    },
+    "final_risk": {
+      "stockout_date": null,
+      "shortage_quantity": 0
+    },
+    "expected_impact": {
+      "transferred": 60,
+      "purchased": 90
+    },
+    "warnings": [
+      "Overdue delivery 31 is not counted as available."
+    ],
+    "skipped_locations": [
+      {
+        "location_id": 3,
+        "reason": "no forecast at the cutoff"
+      }
+    ],
+    "reorder_point": 66.9
+  }
+}

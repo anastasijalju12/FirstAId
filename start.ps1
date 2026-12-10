@@ -1,7 +1,7 @@
 <#
   Start FirstAId in Docker with one command:   .\start.ps1
-  Runs the app with the real ML service (person 2's model and decision engine, contract 2.0).
-    (first time: fetches and verifies the model, its dependencies and the ML code into ml\vendor, ~400 MB)
+  Runs the app with the real ML service (ml-service\: person 2's model and decision engine, contract 2.0).
+    (first time: the build downloads the ML service's pinned packages and model, ~1 GB, a few minutes)
   Fallback without the ML service:  .\start.ps1 -MockML   (simulated planning, every result marked SIMULATED)
   - creates/extends .env with random secrets where they are missing (never printed),
   - builds and starts the containers (docker compose up -d --build),
@@ -60,21 +60,22 @@ $composeFiles = @("-f", "docker-compose.yml")
 if ($MockML) {
     $composeFiles += @("-f", "docker-compose.mock.yml")
     Write-Host "Starting WITHOUT the ML service: planning results are simulated (marked SIMULATED)."
-} else {
-    $vendor = Join-Path $PSScriptRoot "ml\vendor"
-    $ready = (Test-Path "$vendor\wheels") -and (Test-Path "$vendor\model\chronos-bolt-tiny\REVISION") -and (Test-Path "$vendor\ml-src\PINNED_COMMIT")
-    # Re-fetch the ML code when vendor.py pins another commit than the one fetched.
-    $pinned = [regex]::Match((Get-Content (Join-Path $PSScriptRoot "ml\vendor.py") -Raw), 'ML_COMMIT = "([0-9a-f]+)"').Groups[1].Value
-    if ($ready -and -not ((Get-Content "$vendor\ml-src\PINNED_COMMIT" -Raw) -match $pinned)) { $ready = $false }
-    if (-not $ready) {
-        Write-Host "Fetching the ML service inputs (pinned and verified) into ml\vendor ..."
-        $vendorScript = Join-Path $PSScriptRoot "ml\vendor.py"
-        if (Get-Command py -ErrorAction SilentlyContinue) { py -3 $vendorScript } else { python $vendorScript }
-        if ($LASTEXITCODE -ne 0) { Write-Host "ml\vendor.py failed (see above). To start without the ML service: .\start.ps1 -MockML"; exit 1 }
-    }
+} elseif (Test-Path (Join-Path $PSScriptRoot "ml-service\vendor\wheels")) {
+    Write-Host "Building the ML service from ml-service\vendor (offline inputs)."
 }
+# Docker writes progress to stderr; that is not an error here (the exit code is checked below).
+$ErrorActionPreference = "Continue"
 docker compose @composeFiles up -d --build
-if ($LASTEXITCODE -ne 0) { Write-Host "docker compose failed (see above)."; exit 1 }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "docker compose failed (see above)."
+    if (-not $MockML) {
+        Write-Host "If the ML service could not download its packages or model (e.g. HTTPS inside Docker is blocked),"
+        Write-Host "fetch them on this computer first:  python ml-service\docker\vendor.py   (then run this again)"
+        Write-Host "Or start without the ML service:      .\start.ps1 -MockML"
+    }
+    exit 1
+}
+$ErrorActionPreference = "Stop"
 
 $port = Get-EnvValue "WEB_PORT" $envFile
 if ([string]::IsNullOrEmpty($port)) { $port = "8080" }

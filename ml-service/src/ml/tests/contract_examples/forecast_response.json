@@ -1,0 +1,123 @@
+{
+  "schema_version": "2.0",
+  "request_id": "fc-7b1e0c9a2d4f6e88",
+  "series": {
+    "resource_id": 12,
+    "category_code": "N02BE01",
+    "aggregation_level": "PRODUCT"
+  },
+  "forecast": [
+    {
+      "horizon_days": 7,
+      "predicted_quantity": 81.9,
+      "lower_bound": null,
+      "upper_bound": null
+    },
+    {
+      "horizon_days": 14,
+      "predicted_quantity": 164.5,
+      "lower_bound": null,
+      "upper_bound": null
+    },
+    {
+      "horizon_days": 30,
+      "predicted_quantity": 357.1,
+      "lower_bound": null,
+      "upper_bound": null
+    }
+  ],
+  "model": {
+    "name": "amazon/chronos-bolt-tiny",
+    "version": "2.0",
+    "is_simulated": false
+  },
+  "generated_at": "2026-11-05T06:00:04Z",
+  "metadata": {
+    "forecast_date": "2026-11-05",
+    "daily_forecast": [
+      12.4,
+      12.1,
+      11.8,
+      12.6,
+      13.0,
+      10.2,
+      9.8,
+      12.5,
+      12.2,
+      11.9,
+      12.7,
+      13.1,
+      10.3,
+      9.9,
+      12.6,
+      12.3,
+      12.0,
+      12.8,
+      13.2,
+      10.4,
+      10.0,
+      12.7,
+      12.4,
+      12.1,
+      12.9,
+      13.3,
+      10.5,
+      10.1,
+      12.8,
+      12.5
+    ],
+    "raw_daily_forecast": [
+      11.92,
+      11.63,
+      11.35,
+      12.12,
+      12.5,
+      9.81,
+      9.42,
+      12.02,
+      11.73,
+      11.44,
+      12.21,
+      12.6,
+      9.9,
+      9.52,
+      12.12,
+      11.83,
+      11.54,
+      12.31,
+      12.69,
+      10.0,
+      9.62,
+      12.21,
+      11.92,
+      11.63,
+      12.4,
+      12.79,
+      10.1,
+      9.71,
+      12.31,
+      12.02
+    ],
+    "calibration": {
+      "alpha": 0.4,
+      "historical_bias": 0.04,
+      "backtesting_windows": 30,
+      "lead_time_days": 4,
+      "criticality": "HIGH",
+      "minimum_required_stock": 10,
+      "safety_stock": 18,
+      "reorder_point": 66.9,
+      "safety_stock_details": {
+        "safety_stock": 18,
+        "statistical_stock": 18,
+        "service_level": 0.99,
+        "sample_size": 15,
+        "method": "EMPIRICAL_ERROR_QUANTILE",
+        "limited_data": true
+      }
+    },
+    "warnings": [
+      "limited_data: 15 calibration samples; high service levels are not proven by them"
+    ]
+  }
+}

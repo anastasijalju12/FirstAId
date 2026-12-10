@@ -10,26 +10,32 @@ Inventory and early procurement planning for medicines and medical equipment. It
 backend/    FastAPI + SQLAlchemy 2 + Alembic (Python 3.12)
 frontend/   React 19 + TypeScript + Vite + Tailwind + Recharts
 docs/       SPEC.md (requirements), DECISIONS.md (design decisions), ML_CONTRACT.md (backend <-> ML JSON contract)
-docker-compose.yml   PostgreSQL + backend + frontend + ML service (ml/) in containers; start.ps1 starts them
+ml-service/  person 2's ML service (forecasting model, decision engine; origin in ml-service/UPSTREAM.md) and its Docker build
+docker-compose.yml   PostgreSQL + backend + frontend + ML service in containers; start.ps1 / start.sh start them
 docker-compose.mock.yml   fallback without the ML service (start.ps1 -MockML): simulated planning
 ```
 
-## Run with Docker (one command)
+## Quick start
 
-Needs Docker Desktop (tested with engine 29.10, Compose v5.8, on Windows 10). In the project folder:
+Needs Docker Desktop (tested with engine 29.10, Compose v5.8, on Windows 10) and git. Everything, the ML service included, is in this repository:
 
 ```powershell
-.\start.ps1
+git clone <this repository> FirstAId
+cd FirstAId
+.\start.ps1          # Windows (PowerShell)
 ```
+
+On Linux or macOS: `./start.sh`. The first start builds the images, which includes downloading the ML service's pinned packages and model (about 1 GB). It then loads the demo data. This takes several minutes. Later starts take seconds.
+
+## Run with Docker
 
 The script:
 
 1. Creates `.env` if it is missing and fills in any secrets that are missing with random values: the database password, `JWT_SECRET`, and the demo passwords. It never prints them.
-2. The first time, fetches the ML service's inputs into `ml\vendor` (see below).
-3. Runs `docker compose up -d --build`.
-4. Waits until the app answers, then opens **http://localhost:8080**.
+2. Runs `docker compose up -d --build`.
+3. Waits until the app answers, then opens **http://localhost:8080**.
 
-If `.env` is filled in and `ml\vendor` is there, `docker compose up -d --build` alone does the same.
+If `.env` is filled in, `docker compose up -d --build` alone does the same.
 
 - **Containers:** `db` (PostgreSQL 16, data in the `pgdata` volume, no published port), `ml` (the ML service, not published), `backend` (FastAPI, not published), and `frontend` (nginx serving the web app and forwarding `/api` to the backend on the same address, so the sign-in cookie works).
 - **First start:** applies all migrations. With `SEED_DEMO=true` and an empty database, it loads the synthetic demo data and the demo users: `admin@firstaid.example` plus one local user per location, with passwords `SEED_DEMO_ADMIN_PASSWORD` / `SEED_DEMO_LOCAL_PASSWORD` in `.env`. Later starts only migrate; they never re-seed.
@@ -43,13 +49,15 @@ The containers use their own database. A local PostgreSQL and the local developm
 
 ### The ML service (default)
 
-The `ml` container runs person 2's ML service (the `amazon/chronos-bolt-tiny` model and their decision engine) with contract 2.0. It uses branch `contract-v2` of their repository, which was written on our side and is waiting for their review. Everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. Until the branch is pushed, set `$env:ML_REPO_SOURCE = "C:\dev\person2-ml"` (a local clone) before the first start. The image is then built with no network access.
+The `ml` container runs person 2's ML service from `ml-service/`: the `amazon/chronos-bolt-tiny` model and their decision engine, with contract 2.0. The code was copied into this repository from their branch `contract-v2` ([ml-service/UPSTREAM.md](ml-service/UPSTREAM.md)) and is maintained here from now on. Everything is pinned: the model revision and SHA-256, and the dependency hashes. The image build downloads them; internet is needed only then.
+
+If HTTPS inside Docker is blocked (for example by an antivirus that inspects it), run `python ml-service\docker\vendor.py` once on the host. It downloads and verifies the same inputs into `ml-service\vendor` (~400 MB). The build then uses those and needs no network.
 
 - **Forecasts** come from the model, calibrated per planning policy (safety stock, reorder point).
 - **Recommendations** come from their decision engine. Nothing is marked simulated.
 - Resource/location pairs without a complete planning policy get a forecast only and no order recommendation, with a warning.
 
-Details and measured timings are in [ml/README.md](ml/README.md). (`-WithML`, used before, is still accepted and changes nothing.)
+Details, tests and measured timings are in [ml-service/docker/README.md](ml-service/docker/README.md). (`-WithML`, used before, is still accepted and changes nothing.)
 
 ### Fallback without the ML service
 
@@ -87,7 +95,7 @@ copy .env.example .env      # then set the password in DATABASE_URL and TEST_DAT
 .venv\Scripts\python -m alembic upgrade head
 .venv\Scripts\python -m app.seed --reset      # synthetic demo data (210 days of history, synthetic planning policies)
 .venv\Scripts\python -m app.cli create-admin  # first administrator; asks for the password
-docker compose run -d --rm -p 127.0.0.1:8001:8001 --name firstaid-ml-dev ml   # the ML service (from the project folder; needs ml\vendor, see ml/README.md)
+docker compose run -d --rm -p 127.0.0.1:8001:8001 --name firstaid-ml-dev ml   # the ML service on :8001 (from the project folder)
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
 

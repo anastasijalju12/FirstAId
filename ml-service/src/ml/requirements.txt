@@ -1,0 +1,14 @@
+# Direct dependencies of the ML service, pinned. These are the versions the FirstAId ML container is built and
+# tested with (its requirements.lock.txt freezes the full set with hashes). CPU-only PyTorch:
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+chronos-forecasting==2.2.2
+transformers==4.57.6
+fastapi==0.166.0
+uvicorn==0.56.0
+pydantic==2.14.4
+numpy<3
+huggingface_hub<1
+# tests (pytest tests/ from src/ml)
+pytest==8.4.2
+httpx==0.29.0

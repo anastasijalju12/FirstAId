@@ -533,14 +533,15 @@ flagged for review; rejecting a TRANSFER also recomputes the pair without that d
 ## Status (10.12.2026)
 
 Person 2 could not implement 2.0 yet, so we wrote it on the backend side, in their repository, on branch
-`contract-v2`; it is waiting for their review (`CHANGES_FOR_REVIEW.md` there).
+`contract-v2` (`CHANGES_FOR_REVIEW.md` there). That code is now copied into this repository as `ml-service/`
+([UPSTREAM.md](../ml-service/UPSTREAM.md)) and maintained here.
 
 - `/ml/forecast` accepts 1.0 (unchanged) and 2.0.
 - `/ml/optimize` 2.0 is a thin wrapper around their decision engine. It uses the forecasts and safety stocks sent here
   and does not calibrate donors again.
 - The examples above are copied into their tests, and the responses are checked with the backend's rules.
 
-It runs as the `ml` container of `docker-compose.yml` (the default; see [ml/README.md](../ml/README.md))
+It runs as the `ml` container of `docker-compose.yml` (the default; see [ml-service/docker/README.md](../ml-service/docker/README.md))
 with `ML_SCHEMA_VERSION=2.0` and `ML_OPTIMIZE_CLIENT=same`. The earlier phase 0 (forecasts only, mock optimization)
 is `ML_SCHEMA_VERSION=1.0` with `ML_OPTIMIZE_CLIENT=mock`.
 

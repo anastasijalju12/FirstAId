@@ -412,3 +412,21 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
     - Order requests approved / rejected / waiting.
     - Ledger consistent; nothing simulated.
   - **Test:** `test_seed.py` runs the seed without ML.
+- **decision** (owner's decision, 10.12.2026: "our repo should be the main source") Person 2's ML code is copied
+  into this repository as `ml-service/`, so one `git clone` plus `.\start.ps1` (or `./start.sh`) runs everything.
+  - **Copied:** branch `contract-v2`, commit `e32cef2`: `src/ml` with their tests, their README,
+    `CHANGES_FOR_REVIEW.md` and `.gitignore`. Not copied: `.git` and the Digital Twin output
+    `simulation_results.json`. `ml-service/UPSTREAM.md` records the origin, the author and that changes are now
+    made here. Their repository has no license file; noted there.
+  - **Not a submodule:** a submodule would keep their repository as the source and need a second fetch, and the
+    branch is not pushed.
+  - **Build:** `docker-compose.yml` builds `./ml-service`. The default build downloads the hash-pinned packages
+    (PyPI and the PyTorch CPU index) and the pinned model (checked against its SHA-256, `docker/fetch_model.py`);
+    internet is needed only at build time. If `ml-service/vendor/` holds the inputs (`python
+    ml-service/docker/vendor.py`, git-ignored), the build uses those and needs no network: the opt-in for machines
+    whose antivirus intercepts HTTPS from containers. `vendor.py` no longer fetches code, and `ML_REPO_SOURCE` is
+    gone. `start.ps1` / `start.sh` print the `vendor.py` command when the build fails.
+  - **Tested:** offline build and the stack rebuilt with the data kept (refresh-all 18/18 pairs, real ML, 7 s);
+    person 2's tests in the image (29 passed); the model download and hash check on the host. The online package
+    download could not be tested on this machine (its antivirus blocks HTTPS inside Docker, as before); it uses the
+    same lock file that `vendor.py` downloads from successfully.

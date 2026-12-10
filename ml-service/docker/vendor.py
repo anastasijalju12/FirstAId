@@ -1,37 +1,30 @@
-"""Fetch everything the ML image needs into ml/vendor/, so the image builds with no network access.
+"""Optional: fetch the ML image's inputs into ml-service/vendor/, so the image builds with no network access.
 
-    python ml/vendor.py            # wheels (from requirements.lock.txt), model weights, ML source code
-    python ml/vendor.py --lock     # re-resolve requirements.txt into requirements.lock.txt first
+    python ml-service/docker/vendor.py            # wheels (from requirements.lock.txt) and the model weights
+    python ml-service/docker/vendor.py --lock     # re-resolve requirements.txt into requirements.lock.txt first
 
-Why: the Docker build then needs no network at all (verified with `docker build --network=none`), every input is
-pinned and checked (wheel hashes, the model file's SHA-256, the ML repository commit), and the build also works
-where HTTPS is intercepted for containers (e.g. antivirus TLS scanning), because downloads happen here, on the
-host, with the host's trust store. Run it with Python 3.10+ on the host; it needs git.
+Without it the Docker build downloads the same pinned inputs itself. Use it where HTTPS is intercepted for
+containers (e.g. antivirus TLS scanning): the downloads then happen here, on the host, with the host's trust store,
+and are checked the same way (wheel hashes, the model file's SHA-256). Run it with Python 3.10+ on the host.
 
-Everything goes to ml/vendor/ (git-ignored, about 400 MB).
+Everything goes to ml-service/vendor/ (git-ignored, about 400 MB).
 """
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import shutil
 import ssl
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VENDOR = HERE / "vendor"
+VENDOR = HERE.parent / "vendor"
 
-ML_REPO = "https://github.com/minaOstojic1000/AI-powered-healthcare-inventory-and-procurement.git"
-# Branch contract-v2 (contract 2.0, made on the backend side for person 2's review; see its CHANGES_FOR_REVIEW.md).
-# Until that branch is pushed, set ML_REPO_SOURCE to a local clone that has the commit (e.g. C:\dev\person2-ml).
-ML_COMMIT = "e32cef2cde0048241b1bd9b343f5f94ca2c8b92c"
 MODEL_ID = "amazon/chronos-bolt-tiny"
 MODEL_REVISION = "a0e552de83495b5c28c14c71c374f3e33280b340"
 MODEL_FILES = ("config.json", "model.safetensors", "README.md")
@@ -113,30 +106,6 @@ def model() -> None:
     print(f"model: {MODEL_ID}@{MODEL_REVISION[:12]} verified in {target}")
 
 
-def source() -> None:
-    """Person 2's src/ml at the pinned commit (git archive: tracked files only, nothing else)."""
-    cache = VENDOR / "ml-repo.git"
-    if not cache.exists():
-        subprocess.run(["git", "clone", "--bare", "--filter=blob:none", ML_REPO, str(cache)], check=True)
-    def have() -> bool:
-        return subprocess.run(["git", "-C", str(cache), "cat-file", "-e", f"{ML_COMMIT}^{{commit}}"],
-                              capture_output=True).returncode == 0
-
-    local = os.environ.get("ML_REPO_SOURCE")
-    if not have() and local:
-        subprocess.run(["git", "-C", str(cache), "fetch", local, "+refs/heads/*:refs/remotes/local/*"], check=True)
-    if not have():
-        subprocess.run(["git", "-C", str(cache), "fetch", "origin", ML_COMMIT], check=True)
-    archive = subprocess.run(["git", "-C", str(cache), "archive", "--format=tar", ML_COMMIT, "src/ml"],
-                             check=True, capture_output=True).stdout
-    target = VENDOR / "ml-src"
-    shutil.rmtree(target, ignore_errors=True)
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(target, filter="data")
-    (target / "PINNED_COMMIT").write_text(f"{ML_REPO}@{ML_COMMIT}\n")
-    print(f"source: {ML_COMMIT[:12]} in {target / 'src' / 'ml'}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--lock", action="store_true", help="re-resolve requirements.txt first")
@@ -145,7 +114,6 @@ def main() -> None:
         lock()
     wheels()
     model()
-    source()
 
 
 if __name__ == "__main__":

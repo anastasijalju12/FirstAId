@@ -2,7 +2,8 @@
 #!/usr/bin/env bash
 #
 # Start FirstAId in Docker with one command: ./start.sh
-# Runs the app with the real ML service (contract 2.0). First time: fetches the ML inputs into ml/vendor (~400 MB).
+# Runs the app with the real ML service (ml-service/, contract 2.0). The first build downloads its pinned
+# packages and model (~1 GB).
 # Fallback without the ML service (simulated planning, marked SIMULATED): ./start.sh --mock-ml
 # - Creates/extends .env with random secrets where missing (never printed).
 # - Builds and starts containers (docker compose up -d --build).
@@ -120,15 +121,15 @@ COMPOSE_FILES=(-f docker-compose.yml)
 if [[ "$MOCK_ML" == true ]]; then
     COMPOSE_FILES+=(-f docker-compose.mock.yml)
     echo "Starting WITHOUT the ML service: planning results are simulated (marked SIMULATED)."
-else
-    VENDOR="$SCRIPT_DIR/ml/vendor"
-    PINNED="$(sed -n 's/^ML_COMMIT = "\([0-9a-f]*\)".*/\1/p' "$SCRIPT_DIR/ml/vendor.py")"
-    if [[ ! -d "$VENDOR/wheels" || ! -f "$VENDOR/model/chronos-bolt-tiny/REVISION"           || ! -f "$VENDOR/ml-src/PINNED_COMMIT" ]] || ! grep -q "$PINNED" "$VENDOR/ml-src/PINNED_COMMIT"; then
-        echo "Fetching the ML service inputs (pinned and verified) into ml/vendor ..."
-        python3 "$SCRIPT_DIR/ml/vendor.py" || { echo "ml/vendor.py failed. Without the ML service: ./start.sh --mock-ml"; exit 1; }
-    fi
 fi
-docker compose "${COMPOSE_FILES[@]}" up -d --build
+if ! docker compose "${COMPOSE_FILES[@]}" up -d --build; then
+    echo "docker compose failed (see above)."
+    if [[ "$MOCK_ML" != true ]]; then
+        echo "If the ML service could not download its packages or model, fetch them on this computer first:"
+        echo "  python3 ml-service/docker/vendor.py   (then run this again), or start without it: ./start.sh --mock-ml"
+    fi
+    exit 1
+fi
 
 # Determine application port
 PORT="$(python3 - "$ENV_FILE" <<'PY'

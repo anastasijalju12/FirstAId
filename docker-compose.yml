@@ -1,6 +1,6 @@
 # FirstAId in containers: PostgreSQL + API + web app + ML service (person 2's model and decision engine).
-#   Start:  .\start.ps1   ->  http://localhost:8080   (fetches the ML inputs into ml/vendor once, ~400 MB, then
-#           runs docker compose up -d --build; without start.ps1 run `python ml/vendor.py` first)
+#   Start:  .\start.ps1  (or docker compose up -d --build)  ->  http://localhost:8080
+#           The first build downloads the ML service's pinned packages and model (~1 GB, a few minutes).
 #   Fallback without the ML service (simulated planning, marked SIMULATED):  .\start.ps1 -MockML
 #           (= docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d --build)
 #   Stop:   docker compose down               (data stays in the "pgdata" volume; `down -v` deletes it)
@@ -30,7 +30,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       SESSION_HOURS: ${SESSION_HOURS:-8}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      # Real ML: contract 2.0, forecasts and optimization by the ml service (branch pinned in ml/vendor.py).
+      # Real ML: contract 2.0, forecasts and optimization by the ml service (code in ml-service/).
       ML_CLIENT: http
       ML_SERVICE_URL: http://ml:8001
       ML_SCHEMA_VERSION: ${ML_SCHEMA_VERSION:-2.0}
@@ -54,7 +54,7 @@ services:
     # Not published: the web container forwards /api to it.
 
   ml:
-    build: ./ml
+    build: ./ml-service
     environment:
       OMP_NUM_THREADS: ${ML_THREADS:-2}
     restart: unless-stopped

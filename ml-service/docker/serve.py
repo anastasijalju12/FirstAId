@@ -1,4 +1,4 @@
-"""Container entry point for person 2's ML service (their code is copied in at a pinned commit, unchanged here).
+"""Container entry point for the ML service (person 2's code in ml-service/src/ml; origin in UPSTREAM.md).
 
 Adds what the deployment needs:
 * the model is read from the weights baked into the image (no download at runtime; HF_HUB_OFFLINE=1);
@@ -25,8 +25,7 @@ chronos_model.MODEL_NAME = os.environ.get("CHRONOS_MODEL_DIR", "/opt/models/chro
 app = main.app
 _state = {"ready": False, "load_seconds": None}
 
-# Since branch contract-v2 the ML code loads the model at startup and serves /ready itself; only older commits get
-# them from here.
+# The ML code loads the model at startup and serves /ready itself (since contract-v2); this is a fallback.
 if not any(getattr(r, "path", None) == "/ready" for r in app.routes):
 
     @asynccontextmanager
