@@ -157,7 +157,10 @@ class MockMLClient(MLClient):
 
         recs: list[RecommendationProposal] = []
         if need > 0:
-            donors = sorted(request.other_locations, key=lambda o: o.available_stock, reverse=True)
+            # 1.0 sends no donor forecasts, so the mock only moves stock from a location that holds more than the
+            # destination (never from one that is itself shorter), and at most 30% of it.
+            donors = sorted((o for o in request.other_locations if o.available_stock > usable),
+                            key=lambda o: o.available_stock, reverse=True)
             if donors:
                 donor = donors[0]
                 transferable = int(donor.available_stock * 0.3)

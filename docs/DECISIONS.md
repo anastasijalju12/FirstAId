@@ -340,7 +340,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   serialized; the 1.0 wire format is unchanged). Target = max(minimum required stock, its statistical safety stock)
   + forecast demand over (lead time + coverage days) − usable stock − non-overdue deliveries in that window; the
   reason cites the policy values. Without a complete policy it keeps its old default rule and says so. When no
-  offer covers the whole quantity, it orders what the largest offer can supply and says so.
+  offer covers the whole quantity, it orders what the largest offer can supply and says so. It transfers only from a location
+  holding more than the destination's usable stock (1.0 sends no donor forecasts), at most 30% of it.
 - **decision** Saving or removing a planning policy recalculates the affected pairs in the background (the
   location's pair for an override, every planned location of the resource for a default; same supersede rules as
   any run; in 2.0 the forecast is made again because its calibration depends on the policy). The page says so.

@@ -87,3 +87,13 @@ def test_the_policy_is_used_in_process_but_never_sent_in_1_0():
     plan = asyncio.run(MockMLClient().optimize(req))
     assert plan.recommendations
     assert all("minimum stock 10," in p.reason for p in plan.recommendations), plan.recommendations
+
+
+def test_1_0_mock_never_takes_from_a_location_holding_less():
+    from tests.test_ml_contract import doc_examples
+
+    body = doc_examples()[6]
+    body = {**body, "schema_version": "1.0", "planning_lead_time_days": 4,
+            "other_locations": [{**o, "available_stock": 30} for o in body["other_locations"]]}
+    plan = asyncio.run(MockMLClient().optimize(OptimizationRequest.model_validate(body)))
+    assert not [p for p in plan.recommendations if p.recommendation_type.value == "TRANSFER"]
