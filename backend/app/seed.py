@@ -23,8 +23,10 @@ from sqlalchemy.orm import Session
 
 from app.core.database import Base, get_sessionmaker
 from app.integrations.mock_ml_client import MockMLClient
-from app.models import Location, Organization, Resource
-from app.models.enums import ConsumptionSource, DeliveryStatus, LocationType, ResourceCategory
+from app.models import Location, Organization, PlanningPolicy, Resource
+from app.models.enums import (
+    ConsumptionSource, Criticality, DeliveryStatus, LeadTimeSource, LocationType, ResourceCategory,
+)
 from app.schemas.inventory import ConsumptionCreate, ReceiptCreate, TransferCreate
 from app.schemas.procurement import DeliveryReceive, DeliveryUpdate
 from app.schemas.recommendations import OptimizeRequest
@@ -38,7 +40,7 @@ from app.services import (
     resource_service,
 )
 
-HISTORY_DAYS = 120
+HISTORY_DAYS = 210  # at least 180 completed days per pair, so the ML calibration has enough windows
 RNG = random.Random(20261209)
 
 
@@ -96,6 +98,21 @@ ITEMS = [
              dict(manufacturer="Example Devices Ltd. (synthetic)", model="BP-ADULT", capacity=None),
              {"er": 0.2, "sur": 0.1}, [("gamma", "1800.00", 7, 5)]),
 ]
+
+
+# Synthetic planning policies (resource defaults, one location override), stored with is_synthetic=True so they are
+# never mistaken for an institution's policy. Amoxicillin deliberately has no lead time: it shows a "forecast only" pair.
+# (criticality, minimum_required_stock, coverage_days, lead_time_days)
+POLICIES = {
+    "MED-PARA-500": (Criticality.MEDIUM, 20, 7, 4),
+    "MED-IBU-400": (Criticality.LOW, 10, 7, 5),
+    "MED-AMOX-500": (Criticality.HIGH, 10, 7, None),
+    "MED-CEF-1G": (Criticality.HIGH, 15, 7, 6),
+    "MED-NACL-500": (Criticality.CRITICAL, 60, 7, 3),
+    "MED-ENOX-40": (Criticality.HIGH, 10, 10, 7),
+}
+# (code, location key) -> overridden minimum_required_stock
+POLICY_OVERRIDES = {("MED-NACL-500", "er"): 80}
 
 
 def _at(d: date, hour: int, minute: int = 0) -> datetime:
@@ -156,6 +173,19 @@ class Simulation:
                                 available_quantity=None if spec.category == E else 5000, lead_time_days=lead,
                                 minimum_order_quantity=moq),
                 )
+
+        for code, (crit, min_stock, coverage, lead) in POLICIES.items():
+            db.add(PlanningPolicy(
+                resource_id=self.resources[code].id, criticality=crit, minimum_required_stock=min_stock,
+                coverage_days=coverage, lead_time_days=lead,
+                lead_time_source=LeadTimeSource.INSTITUTION if lead else None, is_synthetic=True,
+                note="Synthetic demo policy",
+            ))
+        for (code, loc_key), min_stock in POLICY_OVERRIDES.items():
+            db.add(PlanningPolicy(resource_id=self.resources[code].id, location_id=self.loc[loc_key].id,
+                                  minimum_required_stock=min_stock, is_synthetic=True,
+                                  note="Synthetic demo override"))
+        db.commit()
 
     # --- helpers
     def _batch(self, spec: ItemSpec, received: date, min_days: int = 240, max_days: int = 720):
