@@ -51,8 +51,8 @@ export default function ForecastsPage() {
     setActionError(null);
     const call = kind === "forecast"
       ? api.post("/forecasts/generate", {
+        // The forecast always uses the backend's full history (up to 365 days); "History" only sets the chart range.
         resource_id: Number(resourceId), location_id: locationId ? Number(locationId) : null,
-        history_days: Number(historyDays),
       })
       : api.post<OptimizeResult>("/recommendations/generate", {
         resource_id: Number(resourceId), location_id: Number(locationId), regenerate_forecast: true,
@@ -82,7 +82,7 @@ export default function ForecastsPage() {
         <div className="grid items-end gap-3 md:grid-cols-5">
           <Field label="Resource"><Select value={resourceId} onChange={(v) => { setResourceId(v); setRecs(null); }} options={plannedOptions} /></Field>
           <Field label="Location"><Select value={locationId} onChange={(v) => { setLocationId(v); setRecs(null); }} options={lookups.locationOptions} placeholder="All locations" /></Field>
-          <Field label="History"><Select value={historyDays} onChange={setHistoryDays} options={[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `Last ${d} days` }))} /></Field>
+          <Field label="Chart history"><Select value={historyDays} onChange={setHistoryDays} options={[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `Last ${d} days` }))} /></Field>
           <Button onClick={() => run("forecast")} disabled={!resourceId || busy !== null}>{busy === "forecast" ? "Generating…" : "Generate forecast"}</Button>
           <span title={locationId ? "" : "Choose a location: recommendations are made per location"}>
             <Button variant="secondary" onClick={() => run("optimize")} disabled={!resourceId || !locationId || busy !== null}>

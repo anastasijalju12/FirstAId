@@ -430,3 +430,18 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
     person 2's tests in the image (29 passed); the model download and hash check on the host. The online package
     download could not be tested on this machine (its antivirus blocks HTTPS inside Docker, as before); it uses the
     same lock file that `vendor.py` downloads from successfully.
+- **decision** (owner's report of "limited_data: only 6 backtest errors", 10.12.2026) A forecast is made from up to
+  365 days of history (`FORECAST_HISTORY_DAYS`), or all there is. Before, it used 90 days, the same as the
+  Forecasts page's chart range.
+  - **Why:** the 2.0 calibration backtests the model in windows of the lead time's length and uses half of them for
+    the safety stock. With 90 days and a 5-day lead time that left 6 errors, below the 10 it needs, so the safety
+    stock fell back to the policy minimum.
+  - **Applies to:** the daily refresh, recalculation and "Generate forecast". The page no longer sends its chart range
+    ("Chart history" now only sets the chart). An explicit `history_days` in the API is still honoured.
+  - **Measured on the owner's data:** before, 9 of 18 pairs used the institutional minimum; after, all 18 are
+    calibrated from their errors (15 samples each). The run took 10 s instead of 7–8 s.
+  - **Still shown:** "limited_data: 15 calibration samples; a 95.0% service level is not proven by them". The ML side
+    caps calibration at 30 windows (`MAX_WINDOWS`), half for tuning, so at most 15 errors. Its rule needs
+    samples × (1 − service level) ≥ 5, which 15 samples never meet above a 67% service level. So with the current
+    ML code this note is on every calibrated forecast. It is an honest caveat, not an error. Left as it is.
+  - **Test:** `test_forecast_sends_up_to_a_year_of_history_by_default`.

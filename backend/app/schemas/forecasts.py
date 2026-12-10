@@ -7,6 +7,12 @@ from app.models.enums import ForecastFrequency
 from app.schemas.common import ORMModel
 
 
+# History sent to the ML service for a forecast: up to this many days before the cutoff, or all there is. The 2.0
+# calibration backtests the model on it (at most 30 windows of lead-time length, half of them to tune the bias
+# correction); with 90 days a 5-day lead time left only 6 errors for the safety stock (it needs 10).
+FORECAST_HISTORY_DAYS = 365
+
+
 class ForecastGenerateRequest(BaseModel):
     resource_id: int | None = Field(default=None, description="Product-level forecast.")
     category_code: str | None = Field(
@@ -16,7 +22,7 @@ class ForecastGenerateRequest(BaseModel):
     )
     location_id: int | None = Field(default=None, description="NULL = all locations aggregated.")
     horizons: list[int] = Field(default_factory=lambda: [7, 14, 30], min_length=1, max_length=10)
-    history_days: int = Field(default=90, ge=7, le=730)
+    history_days: int = Field(default=FORECAST_HISTORY_DAYS, ge=7, le=730)
     frequency: ForecastFrequency = ForecastFrequency.DAILY
 
     @model_validator(mode="after")

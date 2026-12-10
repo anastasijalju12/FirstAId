@@ -147,6 +147,29 @@ def test_http_client_request_and_stored_result(client, world, db, http_ml):
     assert run["is_simulated"] is False and run["model_name"] == "PERSON2_MODEL"
 
 
+def test_forecast_sends_up_to_a_year_of_history_by_default(client, world, db, http_ml):
+    """The ML calibration needs a long history; the page's chart range is not sent (owner's report, 10.12.2026)."""
+    calls, state = http_ml
+    state["handler"] = fake_forecast
+    old = create_medicine(client, code="OLD")
+    history(db, old["id"], world["ward"], {400: 3, 200: 4, 1: 5}, start_days_ago=420)
+    new = create_medicine(client, code="NEW", name="Ibuprofen")
+    history(db, new["id"], world["ward"], {100: 2, 1: 1}, start_days_ago=120, batch="B2")
+    for med in (old, new):
+        r = client.post("/api/v1/forecasts/generate", json={"resource_id": med["id"], "location_id": world["ward"]})
+        assert r.status_code == 201, r.text
+    sent_old, sent_new = calls[0][1], calls[1][1]
+    assert len(sent_old["historical_observations"]) == 365  # capped at a year before the cutoff
+    assert sent_old["historical_observations"][-1]["date"] == (TODAY - timedelta(days=1)).isoformat()
+    assert sum(o["quantity"] for o in sent_old["historical_observations"]) == 9  # 200 and 1 days ago, not 400
+    assert sent_old["metadata"]["history_days"] == 365
+    assert len(sent_new["historical_observations"]) == 120  # all there is, since tracking started
+    # an explicit shorter history is still honoured
+    client.post("/api/v1/forecasts/generate", json={"resource_id": old["id"], "location_id": world["ward"],
+                                                    "history_days": 90})
+    assert len(calls[2][1]["historical_observations"]) == 90
+
+
 @pytest.mark.parametrize(
     "handler, reason",
     [

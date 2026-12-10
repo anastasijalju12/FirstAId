@@ -45,7 +45,7 @@ Person 2 can either run an HTTP service implementing the two endpoints, or add a
 - `frequency` `DAILY`: one point per day; `WEEKLY`: one point per week, dated on its Monday.
 - The series ends on the **planning cutoff**: the last completed day (yesterday in `APP_TIMEZONE`), never a
   partial today. It starts on the first day the resource was tracked at that scope (first stock movement or
-  consumption record) or `history_days` before the cutoff, whichever is later. Inside the series a 0 is a real zero;
+  consumption record) or `history_days` before the cutoff, whichever is later (365 days by default). Inside the series a 0 is a real zero;
   before the start there is no data (missing ≠ 0).
 - `historical_observations` is strictly increasing by date and may be empty (new resource).
 - `series.aggregation_level`: `PRODUCT` (`resource_id` set) or `CATEGORY` (`resource_id` null, `category_code` =
