@@ -14,6 +14,7 @@ import {
 } from "../components/ui";
 import { RefreshAllPanel } from "../components/RefreshAll";
 import { TransferForm } from "./Inventory";
+import { WriteOffExpiredDialog, writeOffNotice, type WriteOffScope } from "../components/WriteOffExpired";
 
 type Lookups = ReturnType<typeof useLookups>;
 type Tab = "alerts" | "recommendations";
@@ -197,6 +198,10 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
     api.get<Recommendation>(`/recommendations/${id}`).then(setAccepting).catch((e: Error) => setActionError(e.message));
   };
   const rows = data && focus ? data.filter((a) => a.id === focus) : data;
+  const [writeOff, setWriteOff] = useState<WriteOffScope | null>(null);
+  // Rule alert for a batch that has already expired (its title says "expired on").
+  const isExpired = (a: Alert) => a.alert_type === "EXPIRING_SOON" && a.status !== "RESOLVED" && / expired on /.test(a.title)
+    && a.resource_id != null && a.location_id != null;
 
   return (
     <Card
@@ -239,6 +244,9 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
               <Td className="whitespace-nowrap">
                 <div className="flex flex-col items-start gap-1">
                   {!isAdmin && <RequestOrderFromAlert alert={a} onDone={reload} />}
+                  {isExpired(a) && (
+                    <Button small variant="danger" onClick={() => setWriteOff({ resource_id: a.resource_id!, location_id: a.location_id! })}>Write off expired…</Button>
+                  )}
                   {a.status === "OPEN" && <Button small variant="secondary" onClick={() => setStatus(a, "ACKNOWLEDGED")}>Acknowledge</Button>}
                   {a.status === "ACKNOWLEDGED" && <Button small variant="secondary" onClick={() => setStatus(a, "OPEN")}>Unacknowledge</Button>}
                   {isAdmin && a.status !== "RESOLVED" && <Button small variant="ghost" onClick={() => setStatus(a, "RESOLVED")}>Resolve</Button>}
@@ -247,6 +255,10 @@ function AlertsTab({ lookups, focus, clearFocus }: { lookups: Lookups; focus: nu
             </tr>
           ))}
         </Table>
+      )}
+      {writeOff && (
+        <WriteOffExpiredDialog scope={writeOff} onClose={() => setWriteOff(null)}
+          onDone={(r) => { setWriteOff(null); setNotice(writeOffNotice(r)); reload(); attentionChanged(); }} />
       )}
       {accepting && (
         <Modal title={`Accept recommendation #${accepting.id}`} onClose={() => setAccepting(null)}>

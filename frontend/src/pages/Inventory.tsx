@@ -3,6 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
 import type { Balance, Category, ExpiringItem, Movement, OperationResult, Resource, ResourceSummary } from "../api/types";
+import { WriteOffExpiredDialog, writeOffNotice, type WriteOffScope } from "../components/WriteOffExpired";
 import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, Table, Tabs, Td,
   fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
@@ -56,7 +57,7 @@ export default function InventoryPage() {
       />
       {tab === "stock" && <StockTab lookups={lookups} version={version} />}
       {tab === "movements" && <MovementTable lookups={lookups} version={version} />}
-      {tab === "expiring" && <ExpiringTable lookups={lookups} version={version} />}
+      {tab === "expiring" && <ExpiringTable lookups={lookups} version={version} onChanged={() => setVersion((v) => v + 1)} />}
 
       {action && (
         <Modal title={{ receipt: "Record receipt", consumption: "Record consumption", transfer: "Transfer between locations", adjustment: "Stock adjustment" }[action]} onClose={() => setAction(null)}>
@@ -248,12 +249,25 @@ function MovementTable({ lookups, version }: { lookups: Lookups; version: number
   );
 }
 
-function ExpiringTable({ lookups, version }: { lookups: Lookups; version: number }) {
+function ExpiringTable({ lookups, version, onChanged }: { lookups: Lookups; version: number; onChanged: () => void }) {
   const { f, set } = useFilters();
   const [days, setDays] = useState("90");
+  const [writeOff, setWriteOff] = useState<WriteOffScope | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const { data, error } = useLoad(() => api.get<ExpiringItem[]>("/inventory/expiring", { ...f, days }), [JSON.stringify(f), days, version]);
+  const location = f.location_id ? Number(f.location_id) : undefined;
+  const anyExpired = (data ?? []).some((e) => e.is_expired);
   return (
-    <Card>
+    <Card
+      title="Expiry"
+      actions={anyExpired && (
+        <Button small variant="danger" onClick={() => setWriteOff({ location_id: location })}
+          title="Set the unreserved stock of every expired batch shown to 0 (adjustment, not consumption). You confirm the list first.">
+          Write off all expired…
+        </Button>
+      )}
+    >
+      {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Select value={days} onChange={setDays} options={[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `Expiring within ${d} days` }))} />
         <Select value={f.category} onChange={(v) => set("category", v)} options={CATEGORY_OPTIONS} placeholder="All categories" />
@@ -261,7 +275,7 @@ function ExpiringTable({ lookups, version }: { lookups: Lookups; version: number
       </div>
       <ErrorBox error={error} />
       {data && (
-        <Table head={["Resource", "Batch", "Location", "Quantity", "Expiry", ""]} empty={data.length === 0}>
+        <Table head={["Resource", "Batch", "Location", "Quantity", "Expiry", "", ""]} empty={data.length === 0}>
           {data.map((e) => (
             <tr key={e.id}>
               <Td className="font-medium">{e.resource_name}</Td>
@@ -270,9 +284,18 @@ function ExpiringTable({ lookups, version }: { lookups: Lookups; version: number
               <Td>{fmtNum(e.quantity)} {e.unit}</Td>
               <Td>{fmtDate(e.expiry_date)}</Td>
               <Td>{e.is_expired ? <Badge color="red">Expired {-e.days_to_expiry} days ago</Badge> : <Badge color={e.days_to_expiry <= 30 ? "amber" : "gray"}>in {e.days_to_expiry} days</Badge>}</Td>
+              <Td>
+                {e.is_expired && e.batch_id != null && (
+                  <Button small variant="secondary" onClick={() => setWriteOff({ location_id: e.location_id, batch_ids: [e.batch_id!] })}>Write off</Button>
+                )}
+              </Td>
             </tr>
           ))}
         </Table>
+      )}
+      {writeOff && (
+        <WriteOffExpiredDialog scope={writeOff} onClose={() => setWriteOff(null)}
+          onDone={(r) => { setWriteOff(null); setNotice(writeOffNotice(r)); onChanged(); }} />
       )}
     </Card>
   );

@@ -42,6 +42,8 @@ from app.schemas.inventory import (
     AdjustmentCreate,
     BalanceRead,
     ConsumptionCreate,
+    ExpiredWriteOffItem,
+    ExpiredWriteOffResult,
     ExpiringItem,
     LocationTotal,
     MovementRead,
@@ -419,6 +421,52 @@ def adjust(db: Session, data: AdjustmentCreate, *, occurred_at: datetime | None 
     _apply(db, op, balance, data.quantity_change, MovementType.ADJUSTMENT, note=data.note)
     _commit(db)
     return op.result()
+
+
+def write_off_expired(
+    db: Session, *, location_id: int | None = None, resource_id: int | None = None,
+    batch_ids: list[int] | None = None, dry_run: bool = False, today: date | None = None,
+) -> ExpiredWriteOffResult:
+    """Sets the unreserved stock of every expired batch (expiry date before today: the expiry date is the last usable
+    day) to 0, with ADJUSTMENT movements noted "Expired write-off", in one transaction with the balances locked.
+    Never a consumption: expired stock is not demand and must not enter the forecast history. Reserved quantity is
+    left alone and reported. dry_run: only lists what would be written off. A second call finds nothing."""
+    today = today or date.today()
+    q = (
+        select(InventoryBalance)
+        .join(Batch, InventoryBalance.batch_id == Batch.id)
+        .where(InventoryBalance.quantity > 0, Batch.expiry_date.is_not(None), Batch.expiry_date < today)
+        .order_by(InventoryBalance.id)
+    )
+    if location_id is not None:
+        q = q.where(InventoryBalance.location_id == location_id)
+    if resource_id is not None:
+        q = q.where(InventoryBalance.resource_id == resource_id)
+    if batch_ids is not None:
+        q = q.where(InventoryBalance.batch_id.in_(batch_ids))
+    if not dry_run:
+        q = q.with_for_update(of=InventoryBalance)
+    op = _Operation()
+    items: list[ExpiredWriteOffItem] = []
+    for b in db.scalars(q).all():
+        amount = b.quantity - b.reserved_quantity
+        if amount > 0 and not dry_run:
+            _apply(db, op, b, -amount, MovementType.ADJUSTMENT,
+                   note=f"Expired write-off (batch {b.batch.batch_number} expired on {b.batch.expiry_date})")
+        items.append(ExpiredWriteOffItem(
+            resource_id=b.resource_id, resource_name=b.resource.name, unit=b.resource.unit,
+            location_id=b.location_id, location_name=b.location.name, batch_id=b.batch_id,
+            batch_number=b.batch.batch_number, expiry_date=b.batch.expiry_date,
+            quantity=max(amount, 0), reserved_kept=b.reserved_quantity,
+        ))
+    if op.movements:
+        _commit(db)
+    else:
+        db.rollback()  # release the locks
+    return ExpiredWriteOffResult(
+        dry_run=dry_run, operation_id=op.operation_id if op.movements else None, items=items,
+        total_quantity=sum(i.quantity for i in items), reserved_kept_total=sum(i.reserved_kept for i in items),
+    )
 
 
 # ------------------------------------------------------------------ queries

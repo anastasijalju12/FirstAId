@@ -204,3 +204,32 @@ class AdjustmentCreate(BaseModel):
         if self.quantity_change == 0:
             raise ValueError("quantity_change must not be 0")
         return self
+
+
+class ExpiredWriteOffRequest(BaseModel):
+    """Which expired stock to write off. All filters optional; a local user is always limited to their location."""
+
+    location_id: int | None = None
+    resource_id: int | None = None
+    batch_ids: list[int] | None = Field(default=None, description="Only these batches (still only expired ones).")
+
+
+class ExpiredWriteOffItem(BaseModel):
+    resource_id: int
+    resource_name: str
+    unit: str
+    location_id: int
+    location_name: str
+    batch_id: int
+    batch_number: str
+    expiry_date: date
+    quantity: int = Field(description="Unreserved quantity written off (or to be written off, in a preview).")
+    reserved_kept: int = Field(description="Reserved quantity left untouched (release the reservation first).")
+
+
+class ExpiredWriteOffResult(BaseModel):
+    dry_run: bool
+    operation_id: str | None = Field(description="Null in a preview or when there was nothing to write off.")
+    items: list[ExpiredWriteOffItem]
+    total_quantity: int
+    reserved_kept_total: int

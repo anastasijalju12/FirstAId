@@ -514,3 +514,23 @@ export interface PlanningPolicy {
   updated_by_name: string | null;
 }
 export interface LeadTimeEstimate { resource_id: number; lead_time_days: number | null; supplier_count: number; note: string }
+
+export interface ExpiredWriteOffItem {
+  resource_id: number;
+  resource_name: string;
+  unit: string;
+  location_id: number;
+  location_name: string;
+  batch_id: number;
+  batch_number: string;
+  expiry_date: string;
+  quantity: number;
+  reserved_kept: number;
+}
+export interface ExpiredWriteOffResult {
+  dry_run: boolean;
+  operation_id: string | null;
+  items: ExpiredWriteOffItem[];
+  total_quantity: number;
+  reserved_kept_total: number;
+}

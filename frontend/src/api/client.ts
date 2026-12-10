@@ -46,12 +46,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
-export type Query = Record<string, string | number | boolean | null | undefined>;
+export type Query = Record<string, string | number | boolean | null | undefined | (string | number)[]>;
 
 export function qs(params: Query = {}): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+    if (Array.isArray(v)) v.forEach((x) => p.append(k, String(x)));
+    else if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
   }
   const s = p.toString();
   return s ? `?${s}` : "";

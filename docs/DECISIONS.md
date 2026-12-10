@@ -364,3 +364,15 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   3.8–3.9 s after, 18/18 pairs. Forecasts are real and calibrated where a policy exists; recommendations come from
   the decision engine, not simulated. Stock, movements and ledger were unchanged. Calibrated forecast 0.3–0.5 s,
   optimize ≤ 0.012 s; `ML_TIMEOUT_SECONDS` stays 30.
+- **decision** (owner's request, 10.12.2026) One-click write-off of expired stock: `GET` (preview) and `POST
+  /inventory/expired-write-off` with optional `location_id`, `resource_id`, `batch_ids`. "Expired" means the expiry
+  date is before today (the expiry date is the last usable day).
+  - **ADJUSTMENT movements** with the note "Expired write-off", never CONSUMPTION, because expired stock is not
+    demand and must not enter the forecast history.
+  - **One transaction**, with the balances locked.
+  - **Reserved quantity** is kept and reported.
+  - **Calling it again** writes off nothing.
+  - **Access:** local users at their own location only, admins anywhere.
+  - **Rule alerts** are evaluated again afterwards, so the expiry alerts resolve.
+  - **UI:** buttons on Inventory → Expiry (all shown, or one batch) and on "expired" alerts. A confirmation dialog
+    lists the batches and quantities first.

@@ -10,6 +10,8 @@ from app.schemas.inventory import (
     AdjustmentCreate,
     BalanceRead,
     ConsumptionCreate,
+    ExpiredWriteOffRequest,
+    ExpiredWriteOffResult,
     ExpiringItem,
     MovementRead,
     OperationResult,
@@ -126,6 +128,17 @@ def list_movements(
     return items
 
 
+@router.get("/expired-write-off", response_model=ExpiredWriteOffResult)
+def preview_expired_write_off(
+    db: DB, user: CurrentUser, location_id: int | None = None, resource_id: int | None = None,
+    batch_ids: list[int] | None = Query(default=None),
+):
+    """Preview (nothing changes): the expired stock POST would write off. Local users: their location only."""
+    return inventory_service.write_off_expired(
+        db, location_id=scope_location(user, location_id), resource_id=resource_id, batch_ids=batch_ids,
+        dry_run=True)
+
+
 @router.get("/{resource_id}", response_model=ResourceStock)
 def resource_stock(resource_id: int, db: DB, user: CurrentUser, location_id: int | None = None):
     stock = inventory_service.resource_stock(db, resource_id, scope_location(user, location_id))
@@ -157,6 +170,18 @@ def transfer(data: TransferCreate, db: DB):
     """Admin only. Move stock between locations: TRANSFER_OUT + TRANSFER_IN, never counted as consumption."""
     result = inventory_service.transfer(db, data)
     refresh_alerts(db)
+    return result
+
+
+@router.post("/expired-write-off", response_model=ExpiredWriteOffResult)
+def expired_write_off(data: ExpiredWriteOffRequest, db: DB, user: CurrentUser):
+    """Writes off the unreserved stock of expired batches (ADJUSTMENT movements "Expired write-off", one
+    transaction). Admins: any or all locations; local users: their own location. Calling it again writes off nothing."""
+    result = inventory_service.write_off_expired(
+        db, location_id=scope_location(user, data.location_id), resource_id=data.resource_id,
+        batch_ids=data.batch_ids)
+    if result.operation_id:
+        refresh_alerts(db)
     return result
 
 
