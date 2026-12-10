@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 #
 # Start FirstAId in Docker with one command: ./start.sh
@@ -11,6 +10,7 @@
 #
 # Stop with: docker compose down
 # Data is kept; docker compose down -v deletes it.
+# Needs: Docker (with Compose v2), python3, curl.
 
 set -euo pipefail
 
@@ -30,7 +30,7 @@ done
 
 # Check Docker
 if ! docker info >/dev/null 2>&1; then
-    echo "Docker is not running. Start Docker and try again."
+    echo "Docker is not running. Start Docker (Docker Desktop: wait until it says 'Engine running'), then run this again."
     exit 1
 fi
 
@@ -121,6 +121,8 @@ COMPOSE_FILES=(-f docker-compose.yml)
 if [[ "$MOCK_ML" == true ]]; then
     COMPOSE_FILES+=(-f docker-compose.mock.yml)
     echo "Starting WITHOUT the ML service: planning results are simulated (marked SIMULATED)."
+elif [[ -d "$SCRIPT_DIR/ml-service/vendor/wheels" ]]; then
+    echo "Building the ML service from ml-service/vendor (offline inputs)."
 fi
 if ! docker compose "${COMPOSE_FILES[@]}" up -d --build; then
     echo "docker compose failed (see above)."
@@ -183,6 +185,8 @@ echo "Password: SEED_DEMO_ADMIN_PASSWORD in .env"
 if [[ "$NO_BROWSER" != true ]]; then
     if command -v xdg-open >/dev/null 2>&1; then
         xdg-open "$URL" >/dev/null 2>&1 &
+    elif command -v open >/dev/null 2>&1; then
+        open "$URL"
     else
         echo "Could not find xdg-open. Open $URL manually."
     fi
