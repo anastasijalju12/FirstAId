@@ -377,7 +377,10 @@ export interface RefreshSummary {
   failed: number;
   recommendations_created: number;
   alerts_raised: number;
-  failures: { resource_id: number; resource_name: string; location_id: number; location_name: string; error: string }[];
+  failures: { stage?: "forecast" | "optimize"; resource_id: number; resource_name: string; location_id: number; location_name: string; error: string }[];
+  forecasts_made?: number;
+  as_of_date?: string;
+  forecast_seconds?: number;
   duration_seconds: number;
   is_simulated: boolean;
   error?: string;

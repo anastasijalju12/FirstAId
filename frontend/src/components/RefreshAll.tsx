@@ -2,7 +2,7 @@ import { useState } from "react";
 import { attentionChanged } from "../api/attention";
 import { api } from "../api/client";
 import type { JobRun, RefreshStatus } from "../api/types";
-import { Badge, Button, ErrorBox, fmtDateTime, useLoad } from "./ui";
+import { Badge, Button, ErrorBox, fmtDate, fmtDateTime, useLoad } from "./ui";
 
 const STATUS_COLOR = { SUCCEEDED: "green", PARTIAL: "amber", FAILED: "red", RUNNING: "blue" } as const;
 const STATUS_TEXT = { SUCCEEDED: "completed", PARTIAL: "completed with errors", FAILED: "failed", RUNNING: "running" } as const;
@@ -60,13 +60,13 @@ export function RefreshAllPanel({ onDone }: { onDone?: () => void }) {
       {result && s && (
         <div className={`rounded-md px-3 py-2 text-sm ${result.status === "SUCCEEDED" ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>
           {s.error ? <>Refresh failed: {s.error}</> : <>
-            Refreshed {s.processed} of {s.pairs_total} resource/location pairs in {s.duration_seconds} s:{" "}
+            Refreshed {s.processed} of {s.pairs_total} resource/location pairs{s.as_of_date ? ` with data up to ${fmtDate(s.as_of_date)}` : ""} in {s.duration_seconds} s:{" "}
             <b>{s.recommendations_created} recommendation(s)</b>{s.alerts_raised ? `, ${s.alerts_raised} ML alert(s)` : ""}.
             Older undecided recommendations for the same resource and location were replaced.
             {s.is_simulated && " Results are SIMULATED (mock ML)."}
             {s.failed > 0 && (
               <ul className="mt-1 list-disc pl-5 text-xs">
-                {s.failures.map((f) => <li key={`${f.resource_id}-${f.location_id}`}>{f.resource_name} at {f.location_name}: {f.error}</li>)}
+                {s.failures.map((f) => <li key={`${f.resource_id}-${f.location_id}`}>{f.resource_name} at {f.location_name}{f.stage ? ` (${f.stage})` : ""}: {f.error}</li>)}
                 {s.failed > s.failures.length && <li>… and {s.failed - s.failures.length} more</li>}
               </ul>
             )}

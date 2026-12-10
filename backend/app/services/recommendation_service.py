@@ -300,10 +300,11 @@ def _validate_transfer_batches(request: OptimizationRequest, p) -> None:
 
 async def optimize(
     db: Session, ml: MLClient, req: OptimizeRequest, *, as_of: date | None = None,
-    exclude_donors: frozenset[int] = frozenset(),
+    exclude_donors: frozenset[int] = frozenset(), forecasts_ready: bool = False,
 ) -> OptimizeResult:
     """exclude_donors: locations not offered as transfer sources (a recompute after the user rejected a transfer
-    from them)."""
+    from them). forecasts_ready: the morning run made every forecast first; use those and never call the forecast
+    model here (a pair whose forecast failed fails, a donor without one is sent without a forecast)."""
     as_of = as_of or planning_cutoff()
     resource = get_resource(db, req.resource_id, require_active=True)
     if not planning_service.is_planned(resource):
@@ -319,6 +320,10 @@ async def optimize(
         is regenerated, never mixed with a fresh snapshot)."""
         run = forecast_service.latest_run(db, req.resource_id, location_id)
         stale = run is None or (v2 and (run.schema_version != SCHEMA_V2 or run.as_of_date != as_of))
+        if forecasts_ready:
+            if run is None or run.as_of_date != as_of:
+                raise BusinessValidationError(f"No forecast at the cutoff {as_of} for location {location_id}")
+            return run
         if stale or (req.regenerate_forecast and location_id == req.location_id):
             run = (await forecast_service.generate_forecast(
                 db, ml,

@@ -1,5 +1,6 @@
 """Refresh all recommendations: forecast + optimize for every active resource at every location that has stock
-or movement history, reusing recommendation_service.optimize (so the usual supersede rules apply).
+or movement history, in two passes (all forecasts at one cutoff first, then every optimization), reusing
+recommendation_service.optimize (so the usual supersede rules apply).
 
 Runs are recorded in job_runs. Two guards keep runs from overlapping or repeating:
 * a PostgreSQL session-level advisory lock, held for the whole run (by manual and daily runs alike), so two
@@ -27,8 +28,9 @@ from app.integrations.ml_client import MLClient
 from app.models import InventoryBalance, JobRun, Location, Resource, StockMovement
 from app.models.enums import JobStatus, JobTrigger, NotificationType, ResourceCategory
 from app.schemas.jobs import JobRunRead, RefreshStatus
+from app.schemas.forecasts import ForecastGenerateRequest
 from app.schemas.recommendations import OptimizeRequest
-from app.services import alert_service, notification_service, recommendation_service
+from app.services import alert_service, forecast_service, notification_service, recommendation_service
 from app.services.cutoff import planning_cutoff
 
 log = logging.getLogger(__name__)
@@ -113,31 +115,52 @@ def candidate_pairs() -> list[tuple[int, int]]:
 
 
 async def refresh_all(ml: MLClient, *, as_of: date) -> dict:
-    """Process every pair in its own session and transaction; one failing pair never stops the others."""
+    """Two passes, every pair in its own session and transaction; one failing pair never stops the others.
+
+    1. Forecast every pair at the same cutoff (so each optimization can use its donors' forecasts of that day).
+    2. Optimize every pair whose forecast succeeded, reusing those forecasts (no second model call)."""
     started = time.monotonic()
     pairs = candidate_pairs()
-    created = alerts = 0
+    created = alerts = forecasts = 0
     failures: list[dict] = []
     SessionLocal = get_sessionmaker()
+
+    def fail(db, stage: str, resource_id: int, location_id: int, exc: Exception) -> None:
+        db.rollback()
+        log.warning("Refresh %s failed for resource %s at location %s: %s", stage, resource_id, location_id, exc)
+        failures.append({
+            "stage": stage,
+            "resource_id": resource_id,
+            "resource_name": db.get(Resource, resource_id).name,
+            "location_id": location_id,
+            "location_name": db.get(Location, location_id).name,
+            "error": str(exc)[:300],
+        })
+
+    forecast_ok = []
     for resource_id, location_id in pairs:
         with SessionLocal() as db:
             try:
+                await forecast_service.generate_forecast(
+                    db, ml, ForecastGenerateRequest(resource_id=resource_id, location_id=location_id), as_of=as_of
+                )
+                forecasts += 1
+                forecast_ok.append((resource_id, location_id))
+            except Exception as exc:  # noqa: BLE001 - recorded and reported, the run goes on
+                fail(db, "forecast", resource_id, location_id, exc)
+    forecast_seconds = round(time.monotonic() - started, 2)
+
+    for resource_id, location_id in forecast_ok:
+        with SessionLocal() as db:
+            try:
                 result = await recommendation_service.optimize(
-                    db, ml, OptimizeRequest(resource_id=resource_id, location_id=location_id, regenerate_forecast=True),
-                    as_of=as_of,
+                    db, ml, OptimizeRequest(resource_id=resource_id, location_id=location_id),
+                    as_of=as_of, forecasts_ready=True,
                 )
                 created += len(result.recommendations)
                 alerts += len(result.alerts)
             except Exception as exc:  # noqa: BLE001 - recorded and reported, the run goes on
-                db.rollback()
-                log.warning("Refresh failed for resource %s at location %s: %s", resource_id, location_id, exc)
-                failures.append({
-                    "resource_id": resource_id,
-                    "resource_name": db.get(Resource, resource_id).name,
-                    "location_id": location_id,
-                    "location_name": db.get(Location, location_id).name,
-                    "error": str(exc)[:300],
-                })
+                fail(db, "optimize", resource_id, location_id, exc)
     with SessionLocal() as db:
         try:
             alert_service.evaluate_rules(db)
@@ -150,7 +173,10 @@ async def refresh_all(ml: MLClient, *, as_of: date) -> dict:
         "failed": len(failures),
         "recommendations_created": created,
         "alerts_raised": alerts,
+        "forecasts_made": forecasts,
+        "as_of_date": as_of.isoformat(),
         "failures": failures[:MAX_LISTED_FAILURES],
+        "forecast_seconds": forecast_seconds,
         "duration_seconds": round(time.monotonic() - started, 2),
         "is_simulated": ml.is_simulated,
     }

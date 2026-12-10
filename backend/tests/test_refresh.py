@@ -200,3 +200,71 @@ def test_lock_prevents_overlapping_runs(client, stocked, db):
 def test_next_scheduled_time(monkeypatch):
     assert refresh_service.next_scheduled_at(at(5)) == at(6)
     assert refresh_service.next_scheduled_at(at(6, 1)) == at(6, days=1)
+
+
+class Counting(MockMLClient):
+    """Mock ML that records calls; optionally fails the forecast for one location."""
+
+    def __init__(self, fail_forecast_at=None):
+        super().__init__()
+        self.calls, self.fail_forecast_at = [], fail_forecast_at
+
+    async def forecast(self, request):
+        self.calls.append(("forecast", request.location_id))
+        if request.location_id == self.fail_forecast_at:
+            raise RuntimeError("model not ready")
+        return await super().forecast(request)
+
+    async def optimize(self, request):
+        self.calls.append(("optimize", request.location.location_id, request))
+        return await super().optimize(request)
+
+
+@pytest.fixture
+def v2():
+    from app.core.config import get_settings
+
+    s = get_settings()
+    old = s.ml_schema_version
+    s.ml_schema_version = "2.0"
+    yield
+    s.ml_schema_version = old
+
+
+def test_refresh_runs_all_forecasts_first_then_optimizes_with_donor_forecasts(client, stocked, world, v2):
+    client.put("/api/v1/planning-policies", json={
+        "resource_id": stocked["med"]["id"], "criticality": "HIGH", "minimum_required_stock": 5, "coverage_days": 7,
+        "lead_time_days": 3, "lead_time_source": "INSTITUTION"})
+    ml = Counting()
+    app.dependency_overrides[get_ml_client] = lambda: ml
+    try:
+        job = client.post("/api/v1/recommendations/refresh-all").json()
+    finally:
+        app.dependency_overrides.pop(get_ml_client, None)
+    assert job["status"] == "SUCCEEDED", job
+    kinds = [c[0] for c in ml.calls]
+    assert kinds == ["forecast", "forecast", "optimize", "optimize"]  # one model call per pair, no re-forecasting
+    s = job["summary"]
+    assert s["forecasts_made"] == 2 and s["as_of_date"] == (datetime.now(TZ).date() - timedelta(days=1)).isoformat()
+    ward_request = next(c[2] for c in ml.calls if c[0] == "optimize" and c[1] == world["ward"])
+    [donor] = ward_request.other_locations
+    assert donor.location_id == world["central"] and donor.daily_forecast is not None
+    assert donor.forecast_date == ward_request.forecast.forecast_date
+
+
+def test_failed_forecast_skips_that_pair_but_not_the_others(client, stocked, world, v2):
+    ml = Counting(fail_forecast_at=world["central"])
+    app.dependency_overrides[get_ml_client] = lambda: ml
+    try:
+        job = client.post("/api/v1/recommendations/refresh-all").json()
+    finally:
+        app.dependency_overrides.pop(get_ml_client, None)
+    s = job["summary"]
+    assert job["status"] == "PARTIAL" and (s["processed"], s["failed"]) == (1, 1)
+    assert s["failures"][0]["stage"] == "forecast" and s["failures"][0]["location_id"] == world["central"]
+    # The ward is still optimized; Central goes along as a donor without a forecast (the ML side skips it), and the
+    # failed forecast is not retried during the optimization pass.
+    assert [c[:2] for c in ml.calls] == [("forecast", world["central"]), ("forecast", world["ward"]),
+                                          ("optimize", world["ward"])]
+    [donor] = ml.calls[-1][2].other_locations
+    assert donor.daily_forecast is None
