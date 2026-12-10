@@ -233,7 +233,7 @@ The backend reads environment variables, or `backend/.env` when run locally (see
 | `TEST_DATABASE_URL` | (none) | Database used and wiped by pytest; its name must contain `test` | no |
 | `SESSION_HOURS` | `8` | How long a sign-in lasts (1–72) | `.env` |
 | `COOKIE_SECURE` | `false` | `true` when served over HTTPS | `.env` |
-| `LOGIN_FREE_ATTEMPTS` | `5` | Failed sign-ins in a row before each further attempt must wait (doubling, max 15 min) | no |
+| `LOGIN_FREE_ATTEMPTS` | `5` | Failed sign-ins in a row before each further attempt must wait (doubling, max 15 min) | `.env` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Allowed browser origins | set by compose |
 | `ML_CLIENT` | `http` | `http`: the ML service; `mock`: simulated fallback | set by compose (`http`; `mock` with `-MockML`) |
 | `ML_SERVICE_URL` | `http://localhost:8001` | Address of the ML service | set by compose (`http://ml:8001`) |
@@ -245,16 +245,16 @@ The backend reads environment variables, or `backend/.env` when run locally (see
 | `DAILY_REFRESH_ENABLED` | `true` | Run "refresh all recommendations" every day | `.env` |
 | `DAILY_REFRESH_TIME` | `06:00` | Local time of the daily run | `.env` |
 | `APP_TIMEZONE` | `Europe/Belgrade` | Time zone of the daily run and of the planning cutoff | `.env` |
-| `EXPIRY_WARNING_DAYS` | `30` | How early "expiring soon" alerts are raised | no |
-| `CURRENCY` | `RSD` | Currency label of prices and stock value | no |
+| `EXPIRY_WARNING_DAYS` | `30` | How early "expiring soon" alerts are raised | `.env` |
+| `CURRENCY` | `RSD` | Currency label of prices and stock value | `.env` |
 | `SEED_DEMO` | `false` (`.env.example` and the start scripts: `true`) | Load the demo data into an empty database on start | `.env` |
 | `SEED_DEMO_ADMIN_PASSWORD`, `SEED_DEMO_LOCAL_PASSWORD` | (none) | Passwords of the demo users; no demo users without them | `.env` |
 | `FIRST_ADMIN_EMAIL`, `FIRST_ADMIN_PASSWORD` | (none) | Create this administrator on start if there is none | `.env` |
-| `FIRST_ADMIN_NAME` | `Administrator` | Name of that administrator | no |
+| `FIRST_ADMIN_NAME` | `Administrator` | Name of that administrator | `.env` |
 | `CHRONOS_MODEL_DIR` | `/opt/models/chronos-bolt-tiny` in the image | Where the ML service loads the model from | image |
 | `VITE_API_PROXY_TARGET` | `http://localhost:8000` | Backend address for `npm run dev` | no |
 
-"no" in the last column means Docker Compose does not pass the variable. In Docker the default applies; to change it, add it to the backend's `environment` in `docker-compose.yml`.
+"no" in the last column means the variable is not used in Docker.
 
 ## Troubleshooting
 

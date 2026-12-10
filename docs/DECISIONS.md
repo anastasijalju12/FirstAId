@@ -470,3 +470,6 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **implementation** (10.12.2026) Documentation rewritten from the code: README (quick start, demo data,
   configuration table, troubleshooting), new [ARCHITECTURE.md](ARCHITECTURE.md) and [USER_GUIDE.md](USER_GUIDE.md).
   Older entries above were kept and marked *(Superseded: ...)* where the code has changed since.
+- **implementation** (10.12.2026) `docker-compose.yml` now also passes `FIRST_ADMIN_NAME`, `EXPIRY_WARNING_DAYS`,
+  `CURRENCY` and `LOGIN_FREE_ATTEMPTS` to the backend, with the same defaults as the backend settings; before, Docker
+  always used the defaults. Listed (commented) in `.env.example`.
