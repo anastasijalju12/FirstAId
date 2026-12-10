@@ -1,8 +1,10 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, BackgroundTasks, Response, status
 
-from app.api.deps import DB
+from app.api.deps import DB, ML
+from app.core.errors import NotFoundError
+from app.models import PlanningPolicy
 from app.schemas.planning import EffectivePolicy, LeadTimeEstimate, PlanningPolicyRead, PlanningPolicyWrite
-from app.services import planning_service
+from app.services import planning_service, recommendation_service
 
 router = APIRouter(tags=["planning"])
 
@@ -13,15 +15,32 @@ def list_policies(db: DB, resource_id: int | None = None, location_id: int | Non
     return planning_service.list_policies(db, resource_id, location_id)
 
 
+def _recompute(background: BackgroundTasks, ml, response: Response, resource_id: int, location_id: int | None):
+    pairs = recommendation_service.policy_changed_pairs(resource_id, location_id)
+    if pairs:
+        background.add_task(recommendation_service.recompute_after_policy_change, ml, pairs)
+    response.headers["X-Recalculating-Pairs"] = str(len(pairs))
+
+
 @router.put("/planning-policies", response_model=PlanningPolicyRead)
-def save_policy(data: PlanningPolicyWrite, db: DB):
-    """Creates or replaces the row for (resource_id, location_id). Pass `version` when editing an existing row."""
-    return planning_service.upsert(db, data)
+def save_policy(data: PlanningPolicyWrite, db: DB, ml: ML, background: BackgroundTasks, response: Response):
+    """Creates or replaces the row for (resource_id, location_id). Pass `version` when editing an existing row.
+    The recommendations of the affected resource/location pairs are then recalculated in the background (same
+    supersede rules as any run); the X-Recalculating-Pairs header says how many."""
+    saved = planning_service.upsert(db, data)
+    _recompute(background, ml, response, data.resource_id, data.location_id)
+    return saved
 
 
 @router.delete("/planning-policies/{policy_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_policy(policy_id: int, db: DB):
+def delete_policy(policy_id: int, db: DB, ml: ML, background: BackgroundTasks, response: Response):
+    """Removes a default or an override; the affected pairs are recalculated in the background."""
+    row = db.get(PlanningPolicy, policy_id)
+    if row is None:
+        raise NotFoundError(f"Planning policy {policy_id} not found")
+    resource_id, location_id = row.resource_id, row.location_id
     planning_service.delete(db, policy_id)
+    _recompute(background, ml, response, resource_id, location_id)
 
 
 @router.get("/planning-policies/effective", response_model=EffectivePolicy)

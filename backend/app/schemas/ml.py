@@ -301,6 +301,9 @@ class OptimizationRequest(_Contract):
     metadata: dict[str, Any] = Field(default_factory=dict)
     # --- v2 (supplier_offers is deprecated in 2.0 and sent empty)
     planning_policy: PlanningPolicyInfo | None = None
+    # Backend-internal, never serialized: the policy's lead time, so the in-process mock can follow the policy also
+    # under 1.0 (where planning_policy is not sent and inventory.lead_time_days is the shortest supplier offer).
+    planning_lead_time_days: int | None = Field(default=None, exclude=True)
 
     def to_wire(self) -> dict[str, Any]:
         if self.schema_version != SCHEMA_VERSION:

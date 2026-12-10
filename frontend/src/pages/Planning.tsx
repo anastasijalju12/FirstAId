@@ -30,6 +30,7 @@ export default function PlanningPage() {
   const policies = useLoad(() => api.get<PlanningPolicy[]>("/planning-policies"), []);
   const [editing, setEditing] = useState<Scope | null>(null);
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const reload = () => { overview.reload(); policies.reload(); };
 
   const rows = (overview.data ?? []).filter((r) => r.supported && (!onlyMissing || !r.complete));
@@ -50,14 +51,17 @@ export default function PlanningPage() {
         <p className="text-sm text-slate-600">
           The planner needs, for each medicine and location: criticality, minimum required stock, how many days an
           order should cover, and a planning lead time. Set a default per resource and override it for a location
-          where it differs. Nothing is filled in automatically: a pair with a missing value gets a forecast but no
-          order recommendation. Criticality levels map to illustrative service-level targets (90 / 95 / 99 / 99.9 %),
-          not medical standards.
+          where it differs. Nothing is filled in automatically: with a missing value the ML planner (contract 2.0) gives
+          a forecast but no order recommendation; the simulated planner used until then falls back to a default rule
+          and says so in the recommendation. Saving or removing a policy recalculates the affected recommendations.
+          Criticality levels map to illustrative service-level targets (90 / 95 / 99 / 99.9 %), not medical standards.
         </p>
         <p className="mt-2 text-sm text-slate-700">
           <strong>{complete}</strong> of <strong>{planned}</strong> planned resource/location pairs have a complete policy.
         </p>
       </Card>
+
+      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
 
       <Card title="Resource defaults">
         <Loading loading={policies.loading} />
@@ -120,7 +124,13 @@ export default function PlanningPage() {
           scope={editing}
           existing={(policies.data ?? []).find((p) => p.resource_id === editing.resourceId && p.location_id === editing.locationId)}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); reload(); }}
+          onSaved={(what) => {
+            const where = editing.locationName ? ` at ${editing.locationName}` : " at every location";
+            setNotice(`Policy ${what}. Recommendations for ${editing.resourceName}${where} are being recalculated with it; `
+              + "the new ones appear under Alerts & Recommendations in a few seconds and replace the undecided older ones.");
+            setEditing(null);
+            reload();
+          }}
         />
       )}
     </div>
@@ -128,7 +138,7 @@ export default function PlanningPage() {
 }
 
 function PolicyForm({ scope, existing, onClose, onSaved }: {
-  scope: Scope; existing?: PlanningPolicy; onClose: () => void; onSaved: () => void;
+  scope: Scope; existing?: PlanningPolicy; onClose: () => void; onSaved: (what: "saved" | "removed") => void;
 }) {
   const s = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
   const [criticality, setCriticality] = useState(existing?.criticality ?? "");
@@ -167,7 +177,7 @@ function PolicyForm({ scope, existing, onClose, onSaved }: {
           lead_time_source: leadTime.trim() ? ltSource || null : null,
           note: note.trim() || null,
           version: existing?.version,
-        }).then(onSaved)}
+        }).then(() => onSaved("saved"))}
       >
         {isOverride && <p className="text-xs text-slate-500">Leave a field empty to use the resource default.</p>}
         {existing?.is_synthetic && <p className="text-xs text-violet-700">These are synthetic demo values. Saving marks them as set by you.</p>}
@@ -198,7 +208,7 @@ function PolicyForm({ scope, existing, onClose, onSaved }: {
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} /></Field>
         {existing && (
           <div className="text-right">
-            <Button small variant="danger" onClick={() => { api.del(`/planning-policies/${existing.id}`).then(onSaved); }}>
+            <Button small variant="danger" onClick={() => { api.del(`/planning-policies/${existing.id}`).then(() => onSaved("removed")); }}>
               {isOverride ? "Remove override" : "Clear default"}
             </Button>
           </div>

@@ -160,10 +160,11 @@ def build_optimization_request(
     later = inventory_service.consumption_after(db, resource_id, as_of)
     usable = inventory_service.usable_available_by_location(db, resource_id, as_of, planning_snapshot=True)
     org_locations = inventory_service.locations_of_org(db, location.organization_id)
-    policy, lead = (None, None)
+    # The policy goes into the request in both versions; a 1.0 request does not send it (to_wire), but the in-process
+    # mock uses it. In 2.0 the lead time sent is the policy's, never the shortest supplier offer.
+    policy, lead = policy_info(db, resource_id, location_id)
     if v2:
-        policy, lead = policy_info(db, resource_id, location_id)
-        snapshot.lead_time_days = lead  # the planning lead time, never the shortest supplier offer
+        snapshot.lead_time_days = lead
 
     def donor(loc) -> OtherLocationStock:
         base = OtherLocationStock(location_id=loc.id, name=loc.name, available_stock=usable.get(loc.id, 0))
@@ -184,6 +185,7 @@ def build_optimization_request(
     return OptimizationRequest(
         schema_version=schema_version,
         planning_policy=policy,
+        planning_lead_time_days=lead,
         request_id=f"opt-{uuid.uuid4().hex[:16]}",
         as_of_date=as_of,
         resource=OptimizationResource(
@@ -645,6 +647,36 @@ async def recompute_pair(ml: MLClient, resource_id: int, location_id: int, exclu
         except Exception:  # noqa: BLE001 - background job: report, never crash the worker
             db.rollback()
             log.exception("Recompute after rejection failed for resource %s at location %s", resource_id, location_id)
+
+
+def policy_changed_pairs(resource_id: int, location_id: int | None) -> list[tuple[int, int]]:
+    """Pairs whose plan depends on this policy row: the location's pair, or every planned pair of the resource."""
+    from app.services.refresh_service import candidate_pairs
+
+    return [(r, loc) for r, loc in candidate_pairs()
+            if r == resource_id and (location_id is None or loc == location_id)]
+
+
+async def recompute_after_policy_change(ml: MLClient, pairs: list[tuple[int, int]]) -> None:
+    """Background re-optimization after a planning policy was saved or removed, one session per pair. In 2.0 the
+    forecast is made again too (its calibration depends on the policy); in 1.0 the stored forecast is reused."""
+    from app.core.database import get_sessionmaker
+
+    regenerate = get_settings().ml_schema_version == SCHEMA_V2
+    for resource_id, location_id in pairs:
+        with get_sessionmaker()() as db:
+            try:
+                await optimize(db, ml, OptimizeRequest(resource_id=resource_id, location_id=location_id,
+                                                       regenerate_forecast=regenerate))
+            except Exception:  # noqa: BLE001 - background job: report, never crash the worker
+                db.rollback()
+                log.exception("Recompute after policy change failed for resource %s at location %s",
+                              resource_id, location_id)
+    with get_sessionmaker()() as db:
+        try:
+            alert_service.evaluate_rules(db)
+        except Exception:  # noqa: BLE001
+            db.rollback()
 
 
 def _planning_lead_time(db: Session, rec: Recommendation) -> int | None:

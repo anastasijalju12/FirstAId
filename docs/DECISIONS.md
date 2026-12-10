@@ -335,6 +335,15 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   0.15 s); forecast cold 1.1 s, warm 14–23 ms (90/180/210 days); full refresh of the demo data (18 pairs) 1.8–2.6 s
   with real forecasts stored as not simulated and mock recommendations marked SIMULATED. `ML_TIMEOUT_SECONDS` stays
   30 (to be re-measured for 2.0 calibration, ~31 model calls per forecast).
+- **decision** (after the owner's question why a policy changed nothing) The simulated 1.0 planner follows the
+  planning policy too: the policy is passed to it in-process (`planning_lead_time_days` is internal and never
+  serialized; the 1.0 wire format is unchanged). Target = max(minimum required stock, its statistical safety stock)
+  + forecast demand over (lead time + coverage days) − usable stock − non-overdue deliveries in that window; the
+  reason cites the policy values. Without a complete policy it keeps its old default rule and says so. When no
+  offer covers the whole quantity, it orders what the largest offer can supply and says so.
+- **decision** Saving or removing a planning policy recalculates the affected pairs in the background (the
+  location's pair for an override, every planned location of the resource for a default; same supersede rules as
+  any run; in 2.0 the forecast is made again because its calibration depends on the policy). The page says so.
 - **note** `ADMIN CREDS.txt` was removed from the repository (local commit) and credential file patterns were added
   to `.gitignore`. The file was in pushed history; history was not rewritten. The demo passwords it held should be
   rotated.

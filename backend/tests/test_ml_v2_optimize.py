@@ -205,10 +205,11 @@ def test_v2_request_carries_policy_and_donor_forecasts(client, world, v2, plan_w
 ])
 def test_v2_contract_violations_are_rejected(client, world, v2, plan_world, http_optimizer, respond, reason):
     http_optimizer["respond"] = respond
+    before = client.get(f"{API}/recommendations").json()  # saving the policy already recalculated with the mock
     r = client.post(f"{API}/recommendations/generate", json={"resource_id": plan_world["id"],
                                                              "location_id": world["ward"]})
     assert r.status_code == 502 and reason in r.json()["detail"], r.text
-    assert client.get(f"{API}/recommendations").json() == []
+    assert client.get(f"{API}/recommendations").json() == before
 
 
 def test_v1_purchase_without_supplier_is_rejected(client, world, plan_world, http_optimizer):

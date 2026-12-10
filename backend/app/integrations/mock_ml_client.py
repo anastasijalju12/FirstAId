@@ -120,24 +120,38 @@ class MockMLClient(MLClient):
             return self._optimize_v2(request)
         as_of: date = request.as_of_date
         rate = _daily_rate_from_points(request.forecast.points)
-        lead = request.inventory.lead_time_days
-        if lead is None:
-            lead = min((o.lead_time_days for o in request.supplier_offers), default=7)
-        cover_days = lead + REVIEW_PERIOD_DAYS
+        # With a complete planning policy (passed in-process; not part of the 1.0 wire format) the mock follows it:
+        # target = max(minimum required stock, safety stock) + forecast demand over (lead time + coverage days).
+        policy = request.planning_policy if request.planning_lead_time_days is not None else None
+        if policy is not None:
+            lead = request.planning_lead_time_days
+            cover_days = lead + policy.coverage_days
+        else:
+            lead = request.inventory.lead_time_days
+            if lead is None:
+                lead = min((o.lead_time_days for o in request.supplier_offers), default=7)
+            cover_days = lead + REVIEW_PERIOD_DAYS
         horizon_end = as_of + timedelta(days=cover_days)
 
-        # Stock in batches that expire before they could be used does not count.
+        # Stock in batches that expire before the end of the horizon does not count (expiry = last usable day).
         if request.batches:
             usable = sum(b.available_quantity for b in request.batches
-                         if b.expiry_date is None or b.expiry_date > horizon_end)
+                         if b.expiry_date is None or b.expiry_date >= horizon_end)
         else:
             usable = request.inventory.available_stock
-        incoming = sum(d.quantity for d in request.inventory.expected_deliveries if d.expected_date <= horizon_end)
-        incoming_in_lead = sum(
-            d.quantity for d in request.inventory.expected_deliveries if d.expected_date <= as_of + timedelta(days=lead)
-        )
-        safety_stock = math.ceil(rate * 7 * 0.5)
+        # Overdue deliveries are not counted as arriving.
+        arriving = [d for d in request.inventory.expected_deliveries if not d.overdue]
+        incoming = sum(d.quantity for d in arriving if d.expected_date <= horizon_end)
+        incoming_in_lead = sum(d.quantity for d in arriving if d.expected_date <= as_of + timedelta(days=lead))
+        statistical = math.ceil(rate * 7 * 0.5)
+        safety_stock = max(policy.minimum_required_stock, statistical) if policy else statistical
         need = math.ceil(rate * cover_days + safety_stock - usable - incoming)
+        if policy is not None:
+            basis = (f"Planning policy: minimum stock {policy.minimum_required_stock}, lead time {lead} days, "
+                     f"coverage {policy.coverage_days} days ({policy.criticality.value.lower()} criticality).")
+        else:
+            basis = ("No complete planning policy: default rule (shortest supplier lead time + 14 days, "
+                     "safety stock = half a week of demand).")
         days_until_stockout = (usable / rate) if rate > 0 else None
         order_by = as_of + timedelta(days=max(0, int(days_until_stockout or 0) - lead)) if rate > 0 else None
 
@@ -159,7 +173,7 @@ class MockMLClient(MLClient):
                         order_by=order_by,
                         reason=f"[SIMULATED] Location {donor.name or donor.location_id} has "
                                f"{donor.available_stock} {request.resource.unit} available; "
-                               f"moving {qty} covers part of the projected gap.",
+                               f"moving {qty} covers part of the projected gap. {basis}",
                         expected_impact={"covers_quantity": qty, "simulated": True},
                     ))
                     need -= qty
@@ -168,9 +182,17 @@ class MockMLClient(MLClient):
                     o for o in request.supplier_offers
                     if o.available_quantity is None or o.available_quantity >= max(need, o.minimum_order_quantity)
                 ]
+                partial = False
+                if not candidates:  # no offer covers it all: order what the largest offer can supply
+                    largest = max(request.supplier_offers, key=lambda o: o.available_quantity or 0, default=None)
+                    candidates = [largest] if largest is not None else []
+                    partial = bool(candidates)
                 if candidates:
                     best = min(candidates, key=lambda o: (o.unit_price, o.lead_time_days))
                     qty = max(need, best.minimum_order_quantity)
+                    if partial and best.available_quantity is not None:
+                        qty = best.available_quantity
+                if candidates and qty >= 1:
                     recs.append(RecommendationProposal(
                         recommendation_type=RecommendationType.PURCHASE,
                         resource_id=request.resource.resource_id,
@@ -180,8 +202,11 @@ class MockMLClient(MLClient):
                         safety_stock=safety_stock,
                         order_by=order_by,
                         reason=f"[SIMULATED] Projected demand over {cover_days} days "
-                               f"({rate * cover_days:.0f} {request.resource.unit}) plus safety stock exceeds "
-                               f"usable stock ({usable}) and incoming deliveries ({incoming}).",
+                               f"({rate * cover_days:.0f} {request.resource.unit}) plus safety stock "
+                               f"({safety_stock}) exceeds usable stock ({usable}) and incoming deliveries "
+                               f"({incoming}). {basis}"
+                               + (f" No offer covers the full {need}; ordering what this supplier has."
+                                  if partial else ""),
                         expected_impact={
                             "estimated_cost": round(qty * best.unit_price, 2),
                             "lead_time_days": best.lead_time_days,
