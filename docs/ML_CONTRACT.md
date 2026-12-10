@@ -529,10 +529,24 @@ The backend stores the plan-level metadata in `optimization_runs` (also for an e
 recommendations. When the user rejects or changes one action of a plan, the plan's other undecided actions are
 flagged for review; rejecting a TRANSFER also recomputes the pair without that donor.
 
-## Phase 0 (now)
+## Status (10.12.2026)
 
-Person 2's service currently offers `GET /health` and `POST /ml/forecast` (1.0). It runs as the `ml` container
-(`docker-compose.ml.yml`, `start.ps1 -WithML`, see [ml/README.md](../ml/README.md)); the backend uses it for
-forecasts (`ML_CLIENT=http`) and the marked mock for optimization (`ML_OPTIMIZE_CLIENT=mock`). The backend side of
-2.0 (above) is implemented and tested against a fake HTTP service and the 2.0 mock; switching is
-`ML_SCHEMA_VERSION=2.0` once the ML service accepts it.
+Person 2 could not implement 2.0 yet, so we wrote it on the backend side, in their repository, on branch
+`contract-v2`; it is waiting for their review (`CHANGES_FOR_REVIEW.md` there).
+
+- `/ml/forecast` accepts 1.0 (unchanged) and 2.0.
+- `/ml/optimize` 2.0 is a thin wrapper around their decision engine. It uses the forecasts and safety stocks sent here
+  and does not calibrate donors again.
+- The examples above are copied into their tests, and the responses are checked with the backend's rules.
+
+It runs as the `ml` container (`docker-compose.ml.yml`, `start.ps1 -WithML`, see [ml/README.md](../ml/README.md))
+with `ML_SCHEMA_VERSION=2.0` and `ML_OPTIMIZE_CLIENT=same`. The earlier phase 0 (forecasts only, mock optimization)
+is `ML_SCHEMA_VERSION=1.0` with `ML_OPTIMIZE_CLIENT=mock`.
+
+Implementation notes, also in their CHANGES_FOR_REVIEW.md:
+
+- **Earliest order date.** The earliest order the ML side plans is `as_of_date + 1`, the day of the morning run, so
+  arrival dates and urgency match reality.
+- **PURCHASE `order_by`** is the engine's recommended order date. **TRANSFER `order_by`** is `forecast_date`.
+- **`PREDICTED_SHORTAGE` severity** is CRITICAL when the shortage is not covered in time, or for CRITICAL resources.
+  Otherwise it is HIGH. The text says whether stock stays below the safety stock until the purchase arrives.

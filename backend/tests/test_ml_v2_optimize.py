@@ -220,3 +220,17 @@ def test_v1_purchase_without_supplier_is_rejected(client, world, plan_world, htt
                                                              "location_id": world["ward"]})
     assert r.status_code == 502 and "needs supplier_id" in r.json()["detail"]
     assert "planning_policy" not in http_optimizer["sent"]
+
+
+def test_v2_donor_stock_adds_up_to_its_batches_with_an_expired_one(client, db, world, v2, plan_world, http_optimizer):
+    """Donor batches include expired ones (the contract), so its available_stock must too: the ML side checks it."""
+    from app.models import Batch
+
+    assert receive(client, plan_world["id"], world["central"], 20, batch="C-OLD").status_code == 201
+    old = db.query(Batch).filter(Batch.batch_number == "C-OLD").one()
+    old.expiry_date = datetime.now(TZ).date() - timedelta(days=3)
+    db.commit()
+    http_optimizer["respond"] = lambda b: answer(b, [])
+    generate(client, plan_world, world)
+    [donor] = http_optimizer["sent"]["other_locations"]
+    assert donor["available_stock"] == sum(b["available_quantity"] for b in donor["batches"]) == 100

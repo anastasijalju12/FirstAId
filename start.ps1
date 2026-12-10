@@ -59,6 +59,9 @@ if ($WithML) {
     $composeFiles += @("-f", "docker-compose.ml.yml")
     $vendor = Join-Path $PSScriptRoot "ml\vendor"
     $ready = (Test-Path "$vendor\wheels") -and (Test-Path "$vendor\model\chronos-bolt-tiny\REVISION") -and (Test-Path "$vendor\ml-src\PINNED_COMMIT")
+    # Re-fetch the ML code when vendor.py pins another commit than the one fetched.
+    $pinned = [regex]::Match((Get-Content (Join-Path $PSScriptRoot "ml\vendor.py") -Raw), 'ML_COMMIT = "([0-9a-f]+)"').Groups[1].Value
+    if ($ready -and -not ((Get-Content "$vendor\ml-src\PINNED_COMMIT" -Raw) -match $pinned)) { $ready = $false }
     if (-not $ready) {
         Write-Host "Fetching the ML service inputs (pinned and verified) into ml\vendor ..."
         $vendorScript = Join-Path $PSScriptRoot "ml\vendor.py"

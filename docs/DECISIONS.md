@@ -348,3 +348,19 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 - **note** `ADMIN CREDS.txt` was removed from the repository (local commit) and credential file patterns were added
   to `.gitignore`. The file was in pushed history; history was not rewritten. The demo passwords it held should be
   rotated.
+- **decision** (10.12.2026, approved by the owner, because person 2 could not do it now) Contract 2.0 on the ML side
+  was written by us in person 2's repository, on a local branch `contract-v2` (their `main` untouched, nothing
+  pushed; the owner pushes it for their review). It keeps their algorithms. It adds the 2.0 adapters
+  (`src/ml/contract/`), splits the engine into calibration plus `plan_with_forecasts` (so `/ml/optimize` uses the
+  forecasts and safety stocks we send and does not calibrate donors again), and makes the agreed fixes: expiry =
+  last usable day, overdue deliveries not counted, no feasible plan = 200 with a warning, invalid data = 422. It also
+  adds an optional earliest order date (the run day). Everything is listed in their `CHANGES_FOR_REVIEW.md`.
+- **implementation** `-WithML` now runs contract 2.0 for both calls (`ML_SCHEMA_VERSION=2.0`,
+  `ML_OPTIMIZE_CLIENT=same`). `vendor.py` pins the branch commit and fetches it from `ML_REPO_SOURCE` (a local
+  clone) until it is pushed; `start.ps1` vendors again when the pinned commit changes.
+- **implementation** In 2.0 a donor's `available_stock` is the sum of its batches, expired ones included, as for the
+  recipient. Before, it left expired stock out, so the ML side rejected such a donor (batches ≠ stock).
+- **tested** On the owner's running instance, data kept: the morning run took 5.3 s on a fresh container and
+  3.8–3.9 s after, 18/18 pairs. Forecasts are real and calibrated where a policy exists; recommendations come from
+  the decision engine, not simulated. Stock, movements and ledger were unchanged. Calibrated forecast 0.3–0.5 s,
+  optimize ≤ 0.012 s; `ML_TIMEOUT_SECONDS` stays 30.

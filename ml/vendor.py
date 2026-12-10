@@ -29,7 +29,9 @@ HERE = Path(__file__).resolve().parent
 VENDOR = HERE / "vendor"
 
 ML_REPO = "https://github.com/minaOstojic1000/AI-powered-healthcare-inventory-and-procurement.git"
-ML_COMMIT = "e30ee0928a24c62a3e62b48844d9cea3aa7ae8cc"
+# Branch contract-v2 (contract 2.0, made on the backend side for person 2's review; see its CHANGES_FOR_REVIEW.md).
+# Until that branch is pushed, set ML_REPO_SOURCE to a local clone that has the commit (e.g. C:\dev\person2-ml).
+ML_COMMIT = "e32cef2cde0048241b1bd9b343f5f94ca2c8b92c"
 MODEL_ID = "amazon/chronos-bolt-tiny"
 MODEL_REVISION = "a0e552de83495b5c28c14c71c374f3e33280b340"
 MODEL_FILES = ("config.json", "model.safetensors", "README.md")
@@ -116,7 +118,14 @@ def source() -> None:
     cache = VENDOR / "ml-repo.git"
     if not cache.exists():
         subprocess.run(["git", "clone", "--bare", "--filter=blob:none", ML_REPO, str(cache)], check=True)
-    if subprocess.run(["git", "-C", str(cache), "cat-file", "-e", f"{ML_COMMIT}^{{commit}}"]).returncode != 0:
+    def have() -> bool:
+        return subprocess.run(["git", "-C", str(cache), "cat-file", "-e", f"{ML_COMMIT}^{{commit}}"],
+                              capture_output=True).returncode == 0
+
+    local = os.environ.get("ML_REPO_SOURCE")
+    if not have() and local:
+        subprocess.run(["git", "-C", str(cache), "fetch", local, "+refs/heads/*:refs/remotes/local/*"], check=True)
+    if not have():
         subprocess.run(["git", "-C", str(cache), "fetch", "origin", ML_COMMIT], check=True)
     archive = subprocess.run(["git", "-C", str(cache), "archive", "--format=tar", ML_COMMIT, "src/ml"],
                              check=True, capture_output=True).stdout

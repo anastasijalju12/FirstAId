@@ -173,12 +173,15 @@ def build_optimization_request(
         run = (donor_runs or {}).get(loc.id)
         cal = run.calibration if run else None
         donor_snapshot = forecast_service.inventory_snapshot(db, [resource_id], loc.id, as_of)
+        batches = _batches_at(db, resource_id, loc.id, as_of, later)
         return base.model_copy(update=dict(
+            # The contract: batches (expired ones included) add up to available_stock, as for the recipient.
+            available_stock=sum(b.available_quantity for b in batches) if batches else base.available_stock,
             forecast_date=run.forecast_date if run else None,
             daily_forecast=run.daily_forecast if run else None,
             safety_stock=cal["safety_stock"] if cal else None,
             forecast_request_id=run.request_id if run else None,
-            batches=_batches_at(db, resource_id, loc.id, as_of, later),
+            batches=batches,
             expected_deliveries=donor_snapshot.expected_deliveries,
         ))
 

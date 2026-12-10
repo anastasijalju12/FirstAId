@@ -1,4 +1,4 @@
-# ML service (person 2's forecasting service, unchanged) for docker compose. Phase 0: forecasting over HTTP.
+# ML service (person 2's forecasting service and decision engine, contract 2.0) for docker compose.
 # Every input is fetched and verified beforehand by `python vendor.py` (pinned wheels with hashes, the model at a
 # pinned revision checked by SHA-256, the ML code at a pinned commit), so this build needs no network:
 #   docker build --network=none -t firstaid-ml ml
@@ -19,7 +19,7 @@ RUN mkdir -p /licenses/chronos-bolt-tiny \
  && cp ${CHRONOS_MODEL_DIR}/README.md /licenses/chronos-bolt-tiny/MODEL_CARD.md \
  && cp ${CHRONOS_MODEL_DIR}/REVISION /licenses/chronos-bolt-tiny/REVISION
 
-# Person 2's code, unchanged, at the pinned commit; serve.py only adds startup loading and /ready.
+# Person 2's code at the pinned commit; serve.py adds request timing (and, for older commits, startup loading and /ready).
 COPY vendor/ml-src/src/ml /opt/ml
 COPY vendor/ml-src/PINNED_COMMIT /opt/ml/PINNED_COMMIT
 COPY serve.py /opt/ml/serve.py

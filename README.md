@@ -46,12 +46,13 @@ The containers use their own database. A local PostgreSQL and the local developm
 .\start.ps1 -WithML
 ```
 
-This adds the `ml` container. It runs person 2's forecasting service with the `amazon/chronos-bolt-tiny` model, and everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. The image is then built with no network access.
+This adds the `ml` container. It runs person 2's ML service (the `amazon/chronos-bolt-tiny` model and their decision engine) with contract 2.0. It uses branch `contract-v2` of their repository, which was written on our side and is waiting for their review. Everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. Until the branch is pushed, set `$env:ML_REPO_SOURCE = "C:\dev\person2-ml"` (a local clone) before the first start. The image is then built with no network access.
 
 In this mode:
 
-- Forecasts come from the model and are **not** marked simulated.
-- Recommendations still come from the marked mock, because the ML service has no optimizer endpoint yet.
+- **Forecasts** come from the model, calibrated per planning policy (safety stock, reorder point).
+- **Recommendations** come from their decision engine. Nothing is marked simulated.
+- Resource/location pairs without a complete planning policy get a forecast only and no order recommendation, with a warning.
 
 Stop it with `docker compose -f docker-compose.yml -f docker-compose.ml.yml down`. Details and measured timings are in [ml/README.md](ml/README.md).
 
