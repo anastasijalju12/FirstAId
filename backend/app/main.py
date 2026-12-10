@@ -74,7 +74,8 @@ def create_app() -> FastAPI:
     def health():
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
-        return {"status": "ok", "ml_client": settings.ml_client}
+        return {"status": "ok", "ml_client": settings.ml_client, "ml_optimize_client": settings.ml_optimize_client,
+                "ml_schema_version": settings.ml_schema_version}
 
     app.include_router(api_router)
     return app

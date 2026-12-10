@@ -27,13 +27,31 @@ class MLClient(ABC):
         """Propose purchase/transfer recommendations (and optional risk alerts). Must not change any state."""
 
 
+class SplitMLClient(MLClient):
+    """Phase 0: forecasts from the real ML service, optimization from the mock (the ML side has no /ml/optimize yet).
+    Each response carries its own is_simulated flag, so real forecasts are not marked simulated and the mock's
+    recommendations are."""
+
+    is_simulated = False
+
+    def __init__(self, forecaster: MLClient, optimizer: MLClient):
+        self.forecaster, self.optimizer = forecaster, optimizer
+
+    async def forecast(self, request):
+        return await self.forecaster.forecast(request)
+
+    async def optimize(self, request):
+        return await self.optimizer.optimize(request)
+
+
 def build_ml_client(settings: Settings) -> MLClient:
+    from app.integrations.mock_ml_client import MockMLClient
+
     if settings.ml_client == "http":
         from app.integrations.http_ml_client import HttpMLClient
 
-        return HttpMLClient(base_url=settings.ml_service_url, timeout=settings.ml_timeout_seconds)
-    from app.integrations.mock_ml_client import MockMLClient
-
+        http = HttpMLClient(base_url=settings.ml_service_url, timeout=settings.ml_timeout_seconds)
+        return SplitMLClient(http, MockMLClient()) if settings.ml_optimize_client == "mock" else http
     return MockMLClient()
 
 

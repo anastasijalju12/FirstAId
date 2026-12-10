@@ -1,0 +1,11 @@
+# Direct dependencies of the ML service image, pinned (chosen and verified by the backend side for phase 0; the
+# ML repository's own requirements.txt is still empty). requirements.lock.txt is the full frozen set used to build.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+chronos-forecasting==2.2.2
+transformers==4.57.6
+fastapi==0.166.0
+uvicorn==0.56.0
+pydantic==2.14.4
+numpy<3
+huggingface_hub<1

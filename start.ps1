@@ -1,11 +1,13 @@
 <#
   Start FirstAId in Docker with one command:   .\start.ps1
+  With the real forecasting model (ML service):  .\start.ps1 -WithML
+    (first time: fetches and verifies the model, its dependencies and the ML code into ml\vendor, ~400 MB)
   - creates/extends .env with random secrets where they are missing (never printed),
   - builds and starts the containers (docker compose up -d --build),
   - waits until the app answers and opens it in the browser.
   Stop with:  docker compose down      (data is kept; `docker compose down -v` deletes it)
 #>
-param([switch]$NoBrowser)
+param([switch]$NoBrowser, [switch]$WithML)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -52,7 +54,19 @@ foreach ($n in "SEED_DEMO_ADMIN_PASSWORD", "SEED_DEMO_LOCAL_PASSWORD") {
     if (Set-EnvDefault $n $v) { Write-Host "Set $n in .env" }
 }
 
-docker compose up -d --build
+$composeFiles = @("-f", "docker-compose.yml")
+if ($WithML) {
+    $composeFiles += @("-f", "docker-compose.ml.yml")
+    $vendor = Join-Path $PSScriptRoot "ml\vendor"
+    $ready = (Test-Path "$vendor\wheels") -and (Test-Path "$vendor\model\chronos-bolt-tiny\REVISION") -and (Test-Path "$vendor\ml-src\PINNED_COMMIT")
+    if (-not $ready) {
+        Write-Host "Fetching the ML service inputs (pinned and verified) into ml\vendor ..."
+        $vendorScript = Join-Path $PSScriptRoot "ml\vendor.py"
+        if (Get-Command py -ErrorAction SilentlyContinue) { py -3 $vendorScript } else { python $vendorScript }
+        if ($LASTEXITCODE -ne 0) { Write-Host "ml\vendor.py failed (see above)."; exit 1 }
+    }
+}
+docker compose @composeFiles up -d --build
 if ($LASTEXITCODE -ne 0) { Write-Host "docker compose failed (see above)."; exit 1 }
 
 $port = Get-EnvValue "WEB_PORT" $envFile

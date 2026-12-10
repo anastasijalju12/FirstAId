@@ -38,3 +38,6 @@ pgdata/
 ADMIN CREDS*
 *CREDS*.txt
 *creds*.txt
+
+# ML image inputs fetched by ml/vendor.py (large, reproducible)
+ml/vendor/
