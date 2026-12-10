@@ -5,7 +5,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { attentionChanged } from "../api/attention";
 import { useLookups } from "../api/lookups";
-import type { Alert, AlertBrief, AlertStatus, OperationResult, Recommendation, RecommendationBrief, RecStatus } from "../api/types";
+import type {
+  Alert, AlertBrief, AlertStatus, OperationResult, PlanSummary, PurchaseOption, Recommendation, RecommendationBrief, RecStatus,
+} from "../api/types";
 import {
   ActionForm, Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select, SeverityBadge, SimulatedBadge,
   StatusBadge, Table, Tabs, Td, fmtDate, fmtDateTime, fmtNum, label, today, useLoad,
@@ -116,7 +118,9 @@ export function SuggestedActions({ actions, onAccept }: { actions: Recommendatio
           <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-md bg-emerald-50 px-2 py-1 text-xs text-emerald-900">
             <span>
               <b>Suggested action:</b> {s.recommendation_type === "PURCHASE" ? "buy" : "transfer"} {fmtNum(s.suggested_quantity)} {s.unit}
-              {s.recommendation_type === "PURCHASE" ? ` from ${s.supplier_name}` : ` from ${s.source_location_name}`}
+              {s.recommendation_type === "PURCHASE"
+                ? (s.supplier_name ? ` from ${s.supplier_name}` : " (supplier chosen when accepting)")
+                : ` from ${s.source_location_name}`}
               {!decidable && ` (${label(s.status).toLowerCase()})`}
             </span>
             <Link className="font-medium text-blue-700 hover:underline" to={recommendationLink(s.id)}>Open #{s.id}</Link>
@@ -304,10 +308,13 @@ function RecommendationsTab({ lookups, focus, clearFocus }: { lookups: Lookups; 
                   {fmtNum(r.suggested_quantity)} {r.unit}
                   {r.safety_stock !== null && <div className="text-xs font-normal text-slate-500">safety stock {fmtNum(r.safety_stock)}</div>}
                 </Td>
-                <Td>{r.supplier_name ?? r.source_location_name ?? "—"} → {r.destination_location_name}</Td>
+                <Td>{sourceText(r)} → {r.destination_location_name}</Td>
                 <Td className="whitespace-nowrap">{fmtDate(r.order_by)}</Td>
                 <Td className="min-w-64 max-w-sm text-xs text-slate-600">
                   {r.reason}
+                  {r.plan_warning && decidable && <div className="mt-1 rounded bg-amber-50 px-2 py-1 text-amber-800">⚠ {r.plan_warning}</div>}
+                  <TransferBatches rec={r} />
+                  {r.plan && <PlanNotes plan={r.plan} unit={r.unit} lookups={lookups} />}
                   {r.original_values && <ModifiedFrom rec={r} lookups={lookups} />}
                   {r.decision_note && <div className="mt-1 italic">Note: {r.decision_note}</div>}
                   <RelatedAlerts alerts={r.related_alerts ?? []} />
@@ -371,23 +378,58 @@ export function AcceptForm({ rec, onCancel, onDone }: { rec: Recommendation; onC
   const [note, setNote] = useState("");
   const [expected, setExpected] = useState("");
   const purchase = rec.recommendation_type === "PURCHASE";
+  const [supplierId, setSupplierId] = useState(rec.supplier_id ? String(rec.supplier_id) : "");
+  const options = useLoad(
+    () => (purchase ? api.get<PurchaseOption[]>(`/recommendations/${rec.id}/supplier-options`) : Promise.resolve([])),
+    [rec.id, purchase],
+  );
+  const chosen = options.data?.find((o) => String(o.supplier_id) === supplierId);
   return (
     <ActionForm
       submitLabel="Accept"
       onCancel={onCancel}
-      onSubmit={() => api.post<{ purchase_order: { id: number } | null }>(`/recommendations/${rec.id}/accept`, {
+      onSubmit={() => api.post<{ purchase_order: { id: number } | null; warnings: string[] }>(`/recommendations/${rec.id}/accept`, {
         version: rec.version,
         note: note || undefined, expected_date: purchase && expected ? expected : undefined,
-      }).then((r) => onDone(r.purchase_order
+        supplier_id: purchase && supplierId ? Number(supplierId) : undefined,
+      }).then((r) => onDone((r.purchase_order
         ? `Accepted: purchase order #${r.purchase_order.id} and an expected delivery were created.`
-        : "Accepted. No stock has moved yet: use “Execute transfer” to move it."))}
+        : "Accepted. No stock has moved yet: use “Execute transfer” to move it.") + (r.warnings.length ? ` ⚠ ${r.warnings.join(" ")}` : "")))}
     >
       <p className="text-sm text-slate-700">
         {purchase
-          ? <>Creates a purchase order to <b>{rec.supplier_name}</b> for <b>{fmtNum(rec.suggested_quantity)} {rec.unit}</b> of {rec.resource_name}, delivered to {rec.destination_location_name}.</>
+          ? <>Creates a purchase order for <b>{fmtNum(rec.suggested_quantity)} {rec.unit}</b> of {rec.resource_name}, delivered to {rec.destination_location_name}.</>
           : <>Approves moving <b>{fmtNum(rec.suggested_quantity)} {rec.unit}</b> of {rec.resource_name} from {rec.source_location_name} to {rec.destination_location_name}. Stock moves only when you execute the transfer.</>}
       </p>
-      {purchase && <Field label="Expected delivery date (optional)" hint="Default: today + the supplier's lead time."><Input type="date" min={today()} value={expected} onChange={(e) => setExpected(e.target.value)} /></Field>}
+      {purchase && (
+        <>
+          <ErrorBox error={options.error} />
+          {options.data && options.data.length === 0 && (
+            <p className="text-sm text-red-700">No supplier has a current offer for this resource. Add an offer under Suppliers first.</p>
+          )}
+          {options.data && options.data.length > 0 && (
+            <Field label="Supplier" hint="Current offers, cheapest that fit the quantity first. The recommendation does not choose a supplier.">
+              <Select required value={supplierId} onChange={setSupplierId} placeholder="Choose a supplier"
+                options={options.data.map((o) => ({
+                  value: o.supplier_id,
+                  label: `${o.supplier_name} · ${fmtNum(o.unit_price, 2)}/${rec.unit} · ${o.lead_time_days} days · total ${fmtNum(o.estimated_cost, 2)}`
+                    + (o.fits_quantity ? "" : " · quantity outside offer limits"),
+                }))} />
+            </Field>
+          )}
+          {chosen && !chosen.fits_quantity && (
+            <p className="text-sm text-red-700">
+              This offer needs at least {fmtNum(chosen.minimum_order_quantity)}{chosen.available_quantity !== null ? ` and at most ${fmtNum(chosen.available_quantity)}` : ""} {rec.unit}: modify the quantity first.
+            </p>
+          )}
+          {chosen?.slower_than_plan && (
+            <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-800">
+              ⚠ Lead time {chosen.lead_time_days} days is longer than the planning lead time this recommendation assumed: the order may arrive too late. Review the plan.
+            </p>
+          )}
+          <Field label="Expected delivery date (optional)" hint="Default: today + the supplier's lead time."><Input type="date" min={today()} value={expected} onChange={(e) => setExpected(e.target.value)} /></Field>
+        </>
+      )}
       <Field label="Note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
     </ActionForm>
   );
@@ -436,7 +478,10 @@ export function ModifyForm({ rec, lookups, onCancel, onDone }: {
     >
       <Field label={`Quantity (${rec.unit})`}><Input required type="number" min={1} value={v.suggested_quantity} onChange={s("suggested_quantity")} /></Field>
       {purchase
-        ? <Field label="Supplier" hint="Must have a current offer for this resource."><Select required value={v.supplier_id} onChange={s("supplier_id")} options={lookups.supplierOptions} /></Field>
+        ? <Field label="Supplier" hint="Must have a current offer for this resource. Can also be chosen when accepting.">
+            <Select required={rec.supplier_id !== null} value={v.supplier_id} onChange={s("supplier_id")}
+              placeholder={rec.supplier_id === null ? "Choose when accepting" : undefined} options={lookups.supplierOptions} />
+          </Field>
         : <Field label="Transfer from"><Select required value={v.source_location_id} onChange={s("source_location_id")} options={lookups.locationOptions} /></Field>}
       <Field label="Destination"><Select required value={v.destination_location_id} onChange={s("destination_location_id")} options={lookups.locationOptions} /></Field>
       <Field label="Order by"><Input type="date" value={v.order_by} onChange={s("order_by")} /></Field>
@@ -462,4 +507,43 @@ function ModifiedFrom({ rec, lookups }: { rec: Recommendation; lookups: Lookups 
     .map((f) => `${f.name} ${f.show(original[f.key])}`);
   if (changes.length === 0) return null;
   return <div className="mt-1 text-violet-700">Changed from: {changes.join(", ")}</div>;
+}
+
+export function sourceText(r: Recommendation): string {
+  if (r.recommendation_type === "TRANSFER") return r.source_location_name ?? "—";
+  return r.supplier_name ?? "Supplier chosen when accepting";
+}
+
+/** v2 transfer: which batches the optimizer proposes to move. */
+function TransferBatches({ rec }: { rec: Recommendation }) {
+  const batches = rec.expected_impact?.batches as { batch_id: number; quantity: number }[] | undefined;
+  if (rec.recommendation_type !== "TRANSFER" || !batches?.length) return null;
+  const safe = rec.expected_impact?.donor_remains_safe;
+  return (
+    <div className="mt-1 text-slate-500">
+      Batches: {batches.map((b) => `#${b.batch_id} × ${fmtNum(b.quantity)}`).join(", ")}
+      {safe === true && " · the donor keeps its own forecast need and safety stock"}
+    </div>
+  );
+}
+
+const riskText = (r: PlanSummary["initial_risk"], unit: string) =>
+  !r ? "—" : r.shortage_quantity ? `${fmtNum(r.shortage_quantity)} ${unit} short from ${fmtDate(r.stockout_date ?? null)}` : "no shortage";
+
+/** v2 plan-level results: risk without and with the plan, warnings, skipped donors. */
+export function PlanNotes({ plan, unit, lookups }: { plan: PlanSummary; unit: string; lookups: Lookups }) {
+  const location = (id: number) => lookups.locations.find((l) => l.id === id)?.name ?? `#${id}`;
+  return (
+    <div className="mt-1 space-y-0.5 text-slate-500">
+      {(plan.initial_risk || plan.final_risk) && (
+        <div title="Estimates that assume the forecast and that every action of the plan is carried out.">
+          Risk without the plan: {riskText(plan.initial_risk, unit)}; with the plan: {riskText(plan.final_risk, unit)}.
+        </div>
+      )}
+      {plan.warnings.map((w) => <div key={w} className="text-amber-700">⚠ {w}</div>)}
+      {plan.skipped_locations.length > 0 && (
+        <div>Not used as donors: {plan.skipped_locations.map((s) => `${location(s.location_id)}${s.reason ? ` (${s.reason})` : ""}`).join(", ")}</div>
+      )}
+    </div>
+  );
 }

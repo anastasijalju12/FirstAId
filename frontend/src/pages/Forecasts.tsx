@@ -6,7 +6,8 @@ import {
 import { attentionChanged } from "../api/attention";
 import { api } from "../api/client";
 import { useLookups } from "../api/lookups";
-import type { Recommendation, ResourceForecastView } from "../api/types";
+import type { ForecastRun, OptimizeResult, ResourceForecastView } from "../api/types";
+import { PlanNotes, sourceText } from "./Alerts";
 import {
   Badge, Button, Card, Empty, ErrorBox, Field, Loading, Select, SimulatedBadge, Table, Td,
   fmtDate, fmtDateTime, fmtNum, label, useLoad,
@@ -27,7 +28,9 @@ export default function ForecastsPage() {
   const [historyDays, setHistoryDays] = useState("90");
   const [busy, setBusy] = useState<"forecast" | "optimize" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [recs, setRecs] = useState<Recommendation[] | null>(null);
+  const [optimized, setOptimized] = useState<OptimizeResult | null>(null);
+  const recs = optimized?.recommendations ?? null;
+  const setRecs = (x: null) => setOptimized(x);
 
   // Reusable equipment is not forecast by the ML component (it needs capacity planning, not consumption forecasts).
   const planned = lookups.resources.filter((r) => r.category !== "MEDICAL_EQUIPMENT");
@@ -51,9 +54,9 @@ export default function ForecastsPage() {
         resource_id: Number(resourceId), location_id: locationId ? Number(locationId) : null,
         history_days: Number(historyDays),
       })
-      : api.post<{ recommendations: Recommendation[] }>("/recommendations/generate", {
+      : api.post<OptimizeResult>("/recommendations/generate", {
         resource_id: Number(resourceId), location_id: Number(locationId), regenerate_forecast: true,
-      }).then((r) => setRecs(r.recommendations));
+      }).then((r) => setOptimized(r));
     call.then(() => { reload(); attentionChanged(); }).catch((e: Error) => setActionError(e.message)).finally(() => setBusy(null));
   };
 
@@ -154,21 +157,24 @@ export default function ForecastsPage() {
                   Model {runData.model_name} {runData.model_version} · generated {fmtDateTime(runData.generated_at)} · covers from {fmtDate(runData.forecast_date)}.
                   {runData.is_simulated && " Simulated by the mock ML component: not a real prediction."}
                 </p>
+                <CalibrationNote run={runData} unit={unit} />
               </>
             )}
           </Card>
         </div>
       )}
 
-      {recs && (
-        <Card title="Recommendations from this run" actions={<Link to="/alerts" className="text-sm text-blue-700">Review and decide →</Link>}>
-          {recs.length === 0 ? <Empty>The optimizer proposed no action for this resource and location.</Empty> : (
+      {recs && optimized && (
+        <Card title="Recommendations from this run" actions={<Link to="/alerts?tab=recommendations" className="text-sm text-blue-700">Review and decide →</Link>}>
+          {optimized.plan && <div className="mb-3 text-xs"><PlanNotes plan={optimized.plan} unit={unit} lookups={lookups} /></div>}
+          {!optimized.plan && optimized.warnings.map((w) => <p key={w} className="mb-2 text-xs text-amber-700">⚠ {w}</p>)}
+          {recs.length === 0 ? <Empty>The optimizer proposed no action for this resource and location{optimized.warnings.length ? " (see the warnings above)" : ""}.</Empty> : (
             <Table head={["Type", "Quantity", "From", "Order by", "Reason"]}>
               {recs.map((r) => (
                 <tr key={r.id}>
                   <Td><Badge color={r.recommendation_type === "PURCHASE" ? "blue" : "amber"}>{label(r.recommendation_type)}</Badge> <SimulatedBadge show={r.is_simulated} /></Td>
                   <Td>{fmtNum(r.suggested_quantity)} {r.unit}</Td>
-                  <Td>{r.supplier_name ?? r.source_location_name}</Td>
+                  <Td>{sourceText(r)}</Td>
                   <Td>{fmtDate(r.order_by)}</Td>
                   <Td className="text-xs text-slate-600">{r.reason}</Td>
                 </tr>
@@ -177,6 +183,25 @@ export default function ForecastsPage() {
           )}
         </Card>
       )}
+    </div>
+  );
+}
+
+/** v2: calibration of the forecast (planning estimates for this policy, not guarantees). */
+function CalibrationNote({ run, unit }: { run: ForecastRun; unit: string }) {
+  if (run.schema_version !== "2.0") return null;
+  const c = run.calibration;
+  return (
+    <div className="mt-2 space-y-0.5 text-xs text-slate-600">
+      {c ? (
+        <p>
+          Planning for criticality {label(c.criticality).toLowerCase()}, lead time {c.lead_time_days} days: safety stock{" "}
+          <b>{fmtNum(c.safety_stock, 1)} {unit}</b>, reorder point <b>{fmtNum(c.reorder_point, 1)} {unit}</b>{" "}
+          (target service level {fmtNum(c.safety_stock_details.service_level * 100, 1)}%, {c.safety_stock_details.sample_size} samples
+          {c.safety_stock_details.limited_data ? ", limited data: the institutional minimum may dominate" : ""}). Estimates, not guarantees.
+        </p>
+      ) : <p>No complete planning policy for this resource and location: forecast only, no safety stock.</p>}
+      {(run.warnings ?? []).map((w) => <p key={w} className="text-amber-700">⚠ {w}</p>)}
     </div>
   );
 }

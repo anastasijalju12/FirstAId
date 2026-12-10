@@ -26,6 +26,7 @@ from app.schemas.ml import (
 )
 
 MOCK_FORECAST_MODEL = ModelInfo(name="MOCK_MODEL", version="1.0", is_simulated=True)
+MOCK_FORECAST_V2_MODEL = ModelInfo(name="MOCK_MODEL", version="2.0", is_simulated=True)
 MOCK_OPTIMIZER_MODEL = ModelInfo(name="MOCK_OPTIMIZER", version="1.0", is_simulated=True)
 MOCK_OPTIMIZER_V2_MODEL = ModelInfo(name="MOCK_OPTIMIZER", version="2.0", is_simulated=True)
 REVIEW_PERIOD_DAYS = 14
@@ -109,7 +110,7 @@ class MockMLClient(MLClient):
             ),
             forecast=[ForecastPoint(horizon_days=h, predicted_quantity=round(sum(daily[:h]), 2))
                       for h in request.forecast_horizons],
-            model=MOCK_FORECAST_MODEL,
+            model=MOCK_FORECAST_V2_MODEL,
             generated_at=datetime.now(timezone.utc),
             metadata=meta.model_dump(mode="json"),
         )
@@ -301,7 +302,7 @@ class MockMLClient(MLClient):
                 recs.append(RecommendationProposal(
                     recommendation_type=RecommendationType.TRANSFER, resource_id=res.resource_id,
                     destination_location_id=loc.location_id, source_location_id=donor.location_id,
-                    suggested_quantity=take, safety_stock=math.ceil(safety), order_by=request.as_of_date,
+                    suggested_quantity=take, safety_stock=math.ceil(safety), order_by=start,
                     reason=f"[SIMULATED] {donor.name or donor.location_id} keeps its own forecast need and safety "
                            f"stock after giving {take} {res.unit}.",
                     expected_impact={"batches": batches if policy.tracks_expiry else [], "donor_remains_safe": True},
@@ -312,7 +313,7 @@ class MockMLClient(MLClient):
         to_buy = need - moved
         arrives = start + timedelta(days=lead - 1)
         if to_buy > 0:
-            order_by = max(request.as_of_date, (stockout or end) - timedelta(days=lead))
+            order_by = max(start, (stockout or end) - timedelta(days=lead))
             recs.append(RecommendationProposal(
                 recommendation_type=RecommendationType.PURCHASE, resource_id=res.resource_id,
                 destination_location_id=loc.location_id, supplier_id=None, suggested_quantity=to_buy,

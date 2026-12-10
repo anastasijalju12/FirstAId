@@ -217,7 +217,7 @@ function NeedsAttention({ data, lookups, reload }: { data: DashboardSummary; loo
                         {fmtNum(r.suggested_quantity)} {r.unit} {r.resource_name}
                       </Link>
                       <div className="text-xs text-slate-500">
-                        {r.recommendation_type === "PURCHASE" ? `from ${r.supplier_name}` : `from ${r.source_location_name}`} → {r.destination_location_name}
+                        {r.recommendation_type === "PURCHASE" && !r.supplier_name ? "supplier chosen when accepting" : `from ${r.supplier_name ?? r.source_location_name}`} → {r.destination_location_name}
                         {r.order_by && ` · order by ${fmtDate(r.order_by)}`}
                         {" "}<StatusBadge status={r.status} /> <SimulatedBadge show={r.is_simulated} />
                       </div>

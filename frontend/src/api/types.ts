@@ -201,6 +201,56 @@ export interface ForecastRun {
   is_simulated: boolean;
   generated_at: string;
   points: ForecastPoint[];
+  // ML contract v2 (null/empty for 1.0 runs)
+  schema_version?: string;
+  as_of_date?: string | null;
+  daily_forecast?: number[] | null;
+  calibration?: Calibration | null;
+  lead_time_days?: number | null;
+  warnings?: string[];
+}
+export interface Calibration {
+  alpha: number;
+  historical_bias: number;
+  backtesting_windows: number;
+  lead_time_days: number;
+  criticality: Criticality;
+  minimum_required_stock: number;
+  safety_stock: number;
+  reorder_point: number;
+  safety_stock_details: { service_level: number; sample_size: number; method: string; limited_data: boolean };
+}
+export interface PlanRisk {
+  stockout_date?: string | null;
+  shortage_quantity?: number;
+  [key: string]: unknown;
+}
+export interface PlanSummary {
+  warnings: string[];
+  initial_risk: PlanRisk | null;
+  final_risk: PlanRisk | null;
+  expected_impact: Record<string, unknown> | null;
+  skipped_locations: { location_id: number; reason?: string }[];
+  reorder_point: number | null;
+}
+export interface OptimizeResult {
+  request_id: string;
+  schema_version: string;
+  is_simulated: boolean;
+  warnings: string[];
+  plan: PlanSummary | null;
+  recommendations: Recommendation[];
+}
+export interface PurchaseOption {
+  supplier_id: number;
+  supplier_name: string;
+  unit_price: number;
+  lead_time_days: number;
+  minimum_order_quantity: number;
+  available_quantity: number | null;
+  estimated_cost: number;
+  fits_quantity: boolean;
+  slower_than_plan: boolean;
 }
 export interface HistoryPoint {
   date: string;
@@ -280,6 +330,8 @@ export interface Recommendation {
   created_at: string;
   purchase_order_id: number | null;
   related_alerts: AlertBrief[];
+  plan_warning?: string | null;
+  plan?: PlanSummary | null;
   alternatives: { id: number; status: RecStatus; recommendation_type: RecType; suggested_quantity: number; generated_at: string; is_newer: boolean }[];
 }
 export interface AttentionCounts {
