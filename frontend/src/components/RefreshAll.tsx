@@ -63,7 +63,7 @@ export function RefreshAllPanel({ onDone }: { onDone?: () => void }) {
             Refreshed {s.processed} of {s.pairs_total} resource/location pairs{s.as_of_date ? ` with data up to ${fmtDate(s.as_of_date)}` : ""} in {s.duration_seconds} s:{" "}
             <b>{s.recommendations_created} recommendation(s)</b>{s.alerts_raised ? `, ${s.alerts_raised} ML alert(s)` : ""}.
             Older undecided recommendations for the same resource and location were replaced.
-            {s.is_simulated && " Results are SIMULATED (mock ML)."}
+            {s.is_simulated && " Results are SIMULATED (mock ML fallback)."}
             {s.failed > 0 && (
               <ul className="mt-1 list-disc pl-5 text-xs">
                 {s.failures.map((f) => <li key={`${f.resource_id}-${f.location_id}`}>{f.resource_name} at {f.location_name}{f.stage ? ` (${f.stage})` : ""}: {f.error}</li>)}

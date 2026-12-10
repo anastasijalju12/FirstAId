@@ -349,3 +349,19 @@ def test_alerts_and_recommendations_are_linked_by_resource_and_location(client, 
     assert resolved.status_code == 200 and resolved.json()["suggested_actions"] == []
     after = client.get(f"/api/v1/recommendations/{rec2['id']}").json()["related_alerts"]
     assert alert["id"] not in [a["id"] for a in after]
+
+
+def test_ml_alert_follows_the_latest_run_that_raised_it(db, world, setup):
+    """An alert first raised by a mock run and then confirmed by a real ML run is no longer marked simulated."""
+    from app.models.enums import AlertSeverity, AlertType
+    from app.schemas.ml import AlertProposal
+    from app.services import alert_service
+
+    med = setup
+    proposal = AlertProposal(alert_type=AlertType.PREDICTED_SHORTAGE, severity=AlertSeverity.HIGH,
+                             resource_id=med["id"], location_id=world["ward"], title="Shortage soon")
+    [mock_alert] = alert_service.add_ml_alerts(db, [proposal], is_simulated=True)
+    db.commit()
+    [real_alert] = alert_service.add_ml_alerts(db, [proposal], is_simulated=False)
+    db.commit()
+    assert real_alert.id == mock_alert.id and real_alert.is_simulated is False

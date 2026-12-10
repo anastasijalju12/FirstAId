@@ -1,13 +1,15 @@
 <#
   Start FirstAId in Docker with one command:   .\start.ps1
-  With the real forecasting model (ML service):  .\start.ps1 -WithML
+  Runs the app with the real ML service (person 2's model and decision engine, contract 2.0).
     (first time: fetches and verifies the model, its dependencies and the ML code into ml\vendor, ~400 MB)
+  Fallback without the ML service:  .\start.ps1 -MockML   (simulated planning, every result marked SIMULATED)
   - creates/extends .env with random secrets where they are missing (never printed),
   - builds and starts the containers (docker compose up -d --build),
   - waits until the app answers and opens it in the browser.
   Stop with:  docker compose down      (data is kept; `docker compose down -v` deletes it)
 #>
-param([switch]$NoBrowser, [switch]$WithML)
+# -WithML is accepted for older instructions: the ML service is now the default.
+param([switch]$NoBrowser, [switch]$MockML, [switch]$WithML)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -55,8 +57,10 @@ foreach ($n in "SEED_DEMO_ADMIN_PASSWORD", "SEED_DEMO_LOCAL_PASSWORD") {
 }
 
 $composeFiles = @("-f", "docker-compose.yml")
-if ($WithML) {
-    $composeFiles += @("-f", "docker-compose.ml.yml")
+if ($MockML) {
+    $composeFiles += @("-f", "docker-compose.mock.yml")
+    Write-Host "Starting WITHOUT the ML service: planning results are simulated (marked SIMULATED)."
+} else {
     $vendor = Join-Path $PSScriptRoot "ml\vendor"
     $ready = (Test-Path "$vendor\wheels") -and (Test-Path "$vendor\model\chronos-bolt-tiny\REVISION") -and (Test-Path "$vendor\ml-src\PINNED_COMMIT")
     # Re-fetch the ML code when vendor.py pins another commit than the one fetched.
@@ -66,7 +70,7 @@ if ($WithML) {
         Write-Host "Fetching the ML service inputs (pinned and verified) into ml\vendor ..."
         $vendorScript = Join-Path $PSScriptRoot "ml\vendor.py"
         if (Get-Command py -ErrorAction SilentlyContinue) { py -3 $vendorScript } else { python $vendorScript }
-        if ($LASTEXITCODE -ne 0) { Write-Host "ml\vendor.py failed (see above)."; exit 1 }
+        if ($LASTEXITCODE -ne 0) { Write-Host "ml\vendor.py failed (see above). To start without the ML service: .\start.ps1 -MockML"; exit 1 }
     }
 }
 docker compose @composeFiles up -d --build

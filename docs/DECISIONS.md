@@ -376,3 +376,18 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   - **Rule alerts** are evaluated again afterwards, so the expiry alerts resolve.
   - **UI:** buttons on Inventory → Expiry (all shown, or one batch) and on "expired" alerts. A confirmation dialog
     lists the batches and quantities first.
+- **decision** (owner's request, 10.12.2026) The real ML service is the default everywhere. The `ml` container is in
+  `docker-compose.yml`. The backend defaults are now `ML_CLIENT=http`, `ML_SERVICE_URL=http://localhost:8001` and
+  `ML_SCHEMA_VERSION=2.0`.
+  - **Mock fallback:** opt-in only, with `start.ps1 -MockML` / `start.sh --mock-ml` (`docker-compose.mock.yml`), or
+    `ML_CLIENT=mock` in a local `backend/.env`.
+  - **Seed:** makes no simulated output. It ends with the normal daily refresh through the ML service, recorded as
+    that day's run. If the ML service is unreachable, it makes no forecasts and says so.
+  - **Tests:** select the mock explicitly (contract 1.0 unless a test switches).
+  - **Fix:** an ML alert re-raised by a later run took that run's title and severity but kept `is_simulated`. As a
+    result, alerts first raised by the mock stayed marked SIMULATED after the real model confirmed them. The flag now
+    follows the latest run that raised the alert.
+  - **Repair command:** `python -m app.cli fix-ml-alert-flags` unmarks unresolved ML alerts whose latest optimization
+    run was real and raised alerts. Alerts that only the mock raised are listed, not changed.
+  - **Plan risk text:** now also shows dropping below safety stock and expiring stock. Before, a plan made only to
+    restore safety stock read "no shortage" both without and with the plan.

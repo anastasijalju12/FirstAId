@@ -539,8 +539,16 @@ function TransferBatches({ rec }: { rec: Recommendation }) {
   );
 }
 
-const riskText = (r: PlanSummary["initial_risk"], unit: string) =>
-  !r ? "—" : r.shortage_quantity ? `${fmtNum(r.shortage_quantity)} ${unit} short from ${fmtDate(r.stockout_date ?? null)}` : "no shortage";
+/** One risk estimate in words: running out first, then dropping below the safety stock, then expiring stock. */
+function riskText(r: PlanSummary["initial_risk"], unit: string): string {
+  if (!r) return "—";
+  const parts: string[] = [];
+  if (r.shortage_quantity) parts.push(`${fmtNum(r.shortage_quantity, 1)} ${unit} short from ${fmtDate(r.stockout_date ?? null)}`);
+  else if (r.stockout_date) parts.push(`stock reaches 0 on ${fmtDate(r.stockout_date)}`);
+  if (r.below_safety_date) parts.push(`below safety stock from ${fmtDate(r.below_safety_date)}`);
+  if (r.expired_quantity) parts.push(`${fmtNum(r.expired_quantity)} ${unit} expire unused`);
+  return parts.length ? parts.join(", ") : "no shortage, stays above safety stock";
+}
 
 /** v2 plan-level results: risk without and with the plan, warnings, skipped donors. */
 export function PlanNotes({ plan, unit, lookups }: { plan: PlanSummary; unit: string; lookups: Lookups }) {
@@ -548,8 +556,8 @@ export function PlanNotes({ plan, unit, lookups }: { plan: PlanSummary; unit: st
   return (
     <div className="mt-1 space-y-0.5 text-slate-500">
       {(plan.initial_risk || plan.final_risk) && (
-        <div title="Estimates that assume the forecast and that every action of the plan is carried out.">
-          Risk without the plan: {riskText(plan.initial_risk, unit)}; with the plan: {riskText(plan.final_risk, unit)}.
+        <div title="Estimates over the planning horizon, assuming the forecast demand and that every action of the plan is carried out (purchases count from their arrival date).">
+          Without the plan: {riskText(plan.initial_risk, unit)}. With the plan: {riskText(plan.final_risk, unit)}.
         </div>
       )}
       {plan.warnings.map((w) => <div key={w} className="text-amber-700">⚠ {w}</div>)}

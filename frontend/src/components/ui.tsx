@@ -83,7 +83,7 @@ export function Badge({ children, color = "gray", title }: { children: ReactNode
 
 export function SimulatedBadge({ show }: { show: boolean }) {
   return show ? (
-    <Badge color="violet" title="Produced by the mock ML component - not a real prediction">SIMULATED</Badge>
+    <Badge color="violet" title="Produced by the mock ML fallback (started with -MockML) - not a real prediction">SIMULATED</Badge>
   ) : null;
 }
 

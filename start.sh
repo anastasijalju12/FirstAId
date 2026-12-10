@@ -2,6 +2,8 @@
 #!/usr/bin/env bash
 #
 # Start FirstAId in Docker with one command: ./start.sh
+# Runs the app with the real ML service (contract 2.0). First time: fetches the ML inputs into ml/vendor (~400 MB).
+# Fallback without the ML service (simulated planning, marked SIMULATED): ./start.sh --mock-ml
 # - Creates/extends .env with random secrets where missing (never printed).
 # - Builds and starts containers (docker compose up -d --build).
 # - Waits until the app answers and opens it in the browser.
@@ -15,10 +17,15 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 NO_BROWSER=false
+MOCK_ML=false
 
-if [[ "${1:-}" == "--no-browser" ]]; then
-    NO_BROWSER=true
-fi
+for arg in "$@"; do
+    case "$arg" in
+        --no-browser) NO_BROWSER=true ;;
+        --mock-ml) MOCK_ML=true ;;
+        *) echo "Unknown option: $arg (use --no-browser, --mock-ml)"; exit 1 ;;
+    esac
+done
 
 # Check Docker
 if ! docker info >/dev/null 2>&1; then
@@ -109,7 +116,19 @@ for name in ("SEED_DEMO_ADMIN_PASSWORD", "SEED_DEMO_LOCAL_PASSWORD"):
 PY
 
 # Build and start containers
-docker compose up -d --build
+COMPOSE_FILES=(-f docker-compose.yml)
+if [[ "$MOCK_ML" == true ]]; then
+    COMPOSE_FILES+=(-f docker-compose.mock.yml)
+    echo "Starting WITHOUT the ML service: planning results are simulated (marked SIMULATED)."
+else
+    VENDOR="$SCRIPT_DIR/ml/vendor"
+    PINNED="$(sed -n 's/^ML_COMMIT = "\([0-9a-f]*\)".*/\1/p' "$SCRIPT_DIR/ml/vendor.py")"
+    if [[ ! -d "$VENDOR/wheels" || ! -f "$VENDOR/model/chronos-bolt-tiny/REVISION"           || ! -f "$VENDOR/ml-src/PINNED_COMMIT" ]] || ! grep -q "$PINNED" "$VENDOR/ml-src/PINNED_COMMIT"; then
+        echo "Fetching the ML service inputs (pinned and verified) into ml/vendor ..."
+        python3 "$SCRIPT_DIR/ml/vendor.py" || { echo "ml/vendor.py failed. Without the ML service: ./start.sh --mock-ml"; exit 1; }
+    fi
+fi
+docker compose "${COMPOSE_FILES[@]}" up -d --build
 
 # Determine application port
 PORT="$(python3 - "$ENV_FILE" <<'PY'

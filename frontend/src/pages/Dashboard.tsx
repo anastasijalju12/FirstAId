@@ -129,8 +129,8 @@ export default function Dashboard() {
         </Card>
       </div>
       <p className="text-xs text-slate-500">
-        Open purchase orders: {data.open_purchase_orders} · Open deliveries: {data.open_deliveries}. Values marked
-        SIMULATED come from the mock ML component and are not real predictions.
+        Open purchase orders: {data.open_purchase_orders} · Open deliveries: {data.open_deliveries}.
+        {data.latest_forecasts.some((f) => f.is_simulated) && " Values marked SIMULATED come from the mock ML fallback and are not real predictions."}
       </p>
     </div>
   );

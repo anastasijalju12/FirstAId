@@ -16,14 +16,14 @@ The backend uses this service with **contract 2.0** for both calls (`ML_SCHEMA_V
 - `/ml/forecast` returns the calibrated daily forecast, with the safety stock and reorder point.
 - `/ml/optimize` is their decision engine. Purchases come without a supplier, and transfers name their batches.
 
-Nothing is marked SIMULATED. Resource/location pairs without a complete planning policy get a forecast but no plan (an empty plan with a warning). The earlier phase 0 setup still works: set `ML_SCHEMA_VERSION=1.0` and `ML_OPTIMIZE_CLIENT=mock` in `.env`.
+Nothing is marked SIMULATED. Resource/location pairs without a complete planning policy get a forecast but no plan (an empty plan with a warning). This is the default setup of the app (`docker-compose.yml`). The earlier phase 0 setup still works: set `ML_SCHEMA_VERSION=1.0` and `ML_OPTIMIZE_CLIENT=mock` in `.env`.
 
 ## Build and run
 
 ```powershell
 $env:ML_REPO_SOURCE = "C:\dev\person2-ml"   # only until branch contract-v2 is pushed
 python ml/vendor.py      # once: fetches and verifies the wheels, the model and the ML code into ml/vendor (~400 MB)
-.\start.ps1 -WithML      # the whole app plus this service (runs vendor.py by itself if needed)
+.\start.ps1             # the whole app with this service (runs vendor.py by itself if needed)
 ```
 
 The image build needs **no network**. `python vendor.py` fetches and checks every input on the host:

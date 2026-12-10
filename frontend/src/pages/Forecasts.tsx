@@ -155,7 +155,7 @@ export default function ForecastsPage() {
                 </Table>
                 <p className="mt-2 text-xs text-slate-500">
                   Model {runData.model_name} {runData.model_version} · generated {fmtDateTime(runData.generated_at)} · covers from {fmtDate(runData.forecast_date)}.
-                  {runData.is_simulated && " Simulated by the mock ML component: not a real prediction."}
+                  {runData.is_simulated && " Simulated by the mock ML fallback: not a real prediction."}
                 </p>
                 <CalibrationNote run={runData} unit={unit} />
               </>

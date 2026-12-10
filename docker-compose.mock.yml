@@ -1,0 +1,16 @@
+# Fallback: run FirstAId WITHOUT the ML service. Planning comes from the built-in mock (simple fixed rules, every
+# result marked SIMULATED). Use only when the ML service cannot run.
+#   .\start.ps1 -MockML      (= docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d --build)
+# Back to the real ML: .\start.ps1 (a still running ml container is reused).
+services:
+  ml:
+    profiles: ["ml"]  # not started in this mode
+
+  backend:
+    environment:
+      ML_CLIENT: mock
+      ML_SERVICE_URL: ""
+      ALLOW_MOCK_ML_IN_PRODUCTION: "true"
+    depends_on: !override
+      db:
+        condition: service_healthy

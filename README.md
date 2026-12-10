@@ -2,7 +2,7 @@
 
 Inventory and early procurement planning for medicines and medical equipment. It records stock by location and batch, keeps a full movement history, forecasts consumption through a pluggable ML component and turns forecasts into purchase or transfer recommendations that a person accepts, modifies or rejects.
 
-> All demo data is synthetic. Forecasts and recommendations from the built-in mock ML component are marked **SIMULATED**; they are arithmetic, not predictions.
+> All demo data is synthetic. Forecasts and recommendations come from person 2's ML service (the `ml` container). The built-in mock is only a fallback (`.\start.ps1 -MockML`); its results are marked **SIMULATED** and are arithmetic, not predictions.
 
 ## Contents
 
@@ -10,8 +10,8 @@ Inventory and early procurement planning for medicines and medical equipment. It
 backend/    FastAPI + SQLAlchemy 2 + Alembic (Python 3.12)
 frontend/   React 19 + TypeScript + Vite + Tailwind + Recharts
 docs/       SPEC.md (requirements), DECISIONS.md (design decisions), ML_CONTRACT.md (backend <-> ML JSON contract)
-docker-compose.yml   PostgreSQL + backend + frontend in containers; start.ps1 starts them with one command
-docker-compose.ml.yml + ml/   optional ML service (person 2's forecasting model) as a fourth container
+docker-compose.yml   PostgreSQL + backend + frontend + ML service (ml/) in containers; start.ps1 starts them
+docker-compose.mock.yml   fallback without the ML service (start.ps1 -MockML): simulated planning
 ```
 
 ## Run with Docker (one command)
@@ -25,36 +25,39 @@ Needs Docker Desktop (tested with engine 29.10, Compose v5.8, on Windows 10). In
 The script:
 
 1. Creates `.env` if it is missing and fills in any secrets that are missing with random values: the database password, `JWT_SECRET`, and the demo passwords. It never prints them.
-2. Runs `docker compose up -d --build`.
-3. Waits until the app answers, then opens **http://localhost:8080**.
+2. The first time, fetches the ML service's inputs into `ml\vendor` (see below).
+3. Runs `docker compose up -d --build`.
+4. Waits until the app answers, then opens **http://localhost:8080**.
 
-If `.env` is already filled in, `docker compose up -d --build` alone does the same.
+If `.env` is filled in and `ml\vendor` is there, `docker compose up -d --build` alone does the same.
 
-- **Containers:** `db` (PostgreSQL 16, data in the `pgdata` volume, no published port), `backend` (FastAPI, not published), and `frontend` (nginx serving the web app and forwarding `/api` to the backend on the same address, so the sign-in cookie works).
+- **Containers:** `db` (PostgreSQL 16, data in the `pgdata` volume, no published port), `ml` (the ML service, not published), `backend` (FastAPI, not published), and `frontend` (nginx serving the web app and forwarding `/api` to the backend on the same address, so the sign-in cookie works).
 - **First start:** applies all migrations. With `SEED_DEMO=true` and an empty database, it loads the synthetic demo data and the demo users: `admin@firstaid.example` plus one local user per location, with passwords `SEED_DEMO_ADMIN_PASSWORD` / `SEED_DEMO_LOCAL_PASSWORD` in `.env`. Later starts only migrate; they never re-seed.
 - **For real use:** set `SEED_DEMO=false` and either `FIRST_ADMIN_EMAIL` / `FIRST_ADMIN_PASSWORD`, or run `docker compose run --rm backend python -m app.cli create-admin`.
 - **The daily 06:00 refresh** runs inside the backend container. If the containers were off at 06:00, it runs once when they start.
 - **Stop:** `docker compose down`. The data is kept. `docker compose down -v` also deletes the database volume.
 - **Logs:** `docker compose logs -f backend`. Status: `docker compose ps`.
-- **Other settings:** see `.env.example`, for example `WEB_PORT`, `ML_CLIENT` and `ML_SERVICE_URL`, `APP_TIMEZONE`, `DAILY_REFRESH_TIME`, and `COOKIE_SECURE=true` behind HTTPS.
+- **Other settings:** see `.env.example`, for example `WEB_PORT`, `ML_THREADS`, `APP_TIMEZONE`, `DAILY_REFRESH_TIME`, and `COOKIE_SECURE=true` behind HTTPS.
 
 The containers use their own database. A local PostgreSQL and the local development setup below are not affected and can run at the same time (on ports 8000 and 5173).
 
-### With the real forecasting model
+### The ML service (default)
 
-```powershell
-.\start.ps1 -WithML
-```
-
-This adds the `ml` container. It runs person 2's ML service (the `amazon/chronos-bolt-tiny` model and their decision engine) with contract 2.0. It uses branch `contract-v2` of their repository, which was written on our side and is waiting for their review. Everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. Until the branch is pushed, set `$env:ML_REPO_SOURCE = "C:\dev\person2-ml"` (a local clone) before the first start. The image is then built with no network access.
-
-In this mode:
+The `ml` container runs person 2's ML service (the `amazon/chronos-bolt-tiny` model and their decision engine) with contract 2.0. It uses branch `contract-v2` of their repository, which was written on our side and is waiting for their review. Everything in it is pinned: the code commit, the model revision and the dependency hashes. The first time, `ml\vendor.py` downloads and verifies about 400 MB into `ml\vendor`. Until the branch is pushed, set `$env:ML_REPO_SOURCE = "C:\dev\person2-ml"` (a local clone) before the first start. The image is then built with no network access.
 
 - **Forecasts** come from the model, calibrated per planning policy (safety stock, reorder point).
 - **Recommendations** come from their decision engine. Nothing is marked simulated.
 - Resource/location pairs without a complete planning policy get a forecast only and no order recommendation, with a warning.
 
-Stop it with `docker compose -f docker-compose.yml -f docker-compose.ml.yml down`. Details and measured timings are in [ml/README.md](ml/README.md).
+Details and measured timings are in [ml/README.md](ml/README.md). (`-WithML`, used before, is still accepted and changes nothing.)
+
+### Fallback without the ML service
+
+```powershell
+.\start.ps1 -MockML
+```
+
+This starts the app without the `ml` container (`docker-compose.mock.yml`). Forecasts and recommendations then come from the built-in mock: fixed rules, every result marked **SIMULATED**. Use it only when the ML service cannot run. `.\start.ps1` switches back. Data made in this mode stays marked SIMULATED.
 
 ## Run locally for development (tested on Windows 10)
 
@@ -84,8 +87,11 @@ copy .env.example .env      # then set the password in DATABASE_URL and TEST_DAT
 .venv\Scripts\python -m alembic upgrade head
 .venv\Scripts\python -m app.seed --reset      # synthetic demo data (210 days of history, synthetic planning policies)
 .venv\Scripts\python -m app.cli create-admin  # first administrator; asks for the password
+docker compose run -d --rm -p 127.0.0.1:8001:8001 --name firstaid-ml-dev ml   # the ML service (from the project folder; needs ml\vendor, see ml/README.md)
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
+
+Without the ML service, set `ML_CLIENT=mock` in `backend/.env` (simulated planning, marked SIMULATED).
 
 ### Users and sign-in
 
@@ -139,10 +145,10 @@ All settings come from environment variables or `backend/.env`; see `backend/.en
 | `DATABASE_URL` | PostgreSQL connection (`postgresql+psycopg://...`) |
 | `TEST_DATABASE_URL` | Database used and wiped by pytest; its name must contain `test` |
 | `APP_ENV` | `development`, `test` or `production` |
-| `ML_CLIENT` | `mock` (simulated results) or `http` (real ML service) |
-| `ML_SERVICE_URL`, `ML_TIMEOUT_SECONDS` | Address and timeout of the ML service when `ML_CLIENT=http` |
+| `ML_CLIENT` | `http` (default: the ML service at `ML_SERVICE_URL`) or `mock` (fallback, simulated results) |
+| `ML_SERVICE_URL`, `ML_TIMEOUT_SECONDS` | Address (default `http://localhost:8001`) and timeout of the ML service |
 | `ML_OPTIMIZE_CLIENT` | `same` (default), or `mock` to keep optimization simulated while forecasts come from the ML service |
-| `ML_SCHEMA_VERSION` | ML contract version sent: `1.0` (default) or `2.0` (planning policy, calibration, donor forecasts) |
+| `ML_SCHEMA_VERSION` | ML contract version sent: `2.0` (default: planning policy, calibration, donor forecasts) or `1.0` |
 | `EXPIRY_WARNING_DAYS` | How early "expiring soon" alerts are raised (default 30) |
 | `CURRENCY` | Currency label for stock value (default RSD) |
 | `DAILY_REFRESH_ENABLED` | Run "refresh all recommendations" automatically every day (default true) |

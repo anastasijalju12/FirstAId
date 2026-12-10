@@ -223,6 +223,8 @@ export interface Calibration {
 export interface PlanRisk {
   stockout_date?: string | null;
   shortage_quantity?: number;
+  below_safety_date?: string | null;
+  expired_quantity?: number;
   [key: string]: unknown;
 }
 export interface PlanSummary {

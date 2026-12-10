@@ -3,6 +3,7 @@
     python -m app.cli create-admin                 # asks for email, name and password (password is not echoed)
     python -m app.cli create-demo-users            # demo users from SEED_DEMO_* passwords in the environment / .env
     python -m app.cli list-users
+    python -m app.cli fix-ml-alert-flags           # unmark open ML alerts that a real ML run has since confirmed
 
 No password is ever stored in code. create-demo-users does nothing unless the passwords are given in the environment.
 """
@@ -81,13 +82,44 @@ def list_users() -> int:
     return 0
 
 
+def fix_ml_alert_flags() -> int:
+    """One-off repair (bug fixed 10.12.2026: re-raising an alert did not update is_simulated). An unresolved ML alert
+    still marked simulated is unmarked when the latest optimization run for its resource and location was a real ML
+    run that raised alerts, i.e. the real model confirmed it. Alerts only the mock raised are listed, not changed.
+    Safe to repeat."""
+    from app.models import Alert
+    from app.models.enums import AlertSource, AlertStatus
+    from app.models.recommendation import OptimizationRun
+
+    fixed, mock_only = [], []
+    with get_sessionmaker()() as db:
+        alerts = db.scalars(
+            select(Alert).where(Alert.source == AlertSource.ML, Alert.is_simulated.is_(True),
+                                Alert.status != AlertStatus.RESOLVED).with_for_update(of=Alert)
+        ).all()
+        for a in alerts:
+            run = db.scalars(
+                select(OptimizationRun).where(OptimizationRun.resource_id == a.resource_id,
+                                              OptimizationRun.location_id == a.location_id)
+                .order_by(OptimizationRun.id.desc()).limit(1)
+            ).first()
+            if run is not None and not run.is_simulated and run.alert_count > 0:
+                a.is_simulated = False
+                fixed.append(a.id)
+            else:
+                mock_only.append(a.id)
+        db.commit()
+    print(f"Unmarked (confirmed by a real ML run): {fixed or 'none'}")
+    print(f"Left as simulated (no real ML run confirmed them): {mock_only or 'none'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["create-admin", "create-demo-users", "list-users"])
-    args = parser.parse_args(argv)
-    return {"create-admin": create_admin, "create-demo-users": create_demo_users, "list-users": list_users}[
-        args.command
-    ]()
+    commands = {"create-admin": create_admin, "create-demo-users": create_demo_users, "list-users": list_users,
+                "fix-ml-alert-flags": fix_ml_alert_flags}
+    parser.add_argument("command", choices=list(commands))
+    return commands[parser.parse_args(argv).command]()
 
 
 if __name__ == "__main__":

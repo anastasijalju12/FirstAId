@@ -94,7 +94,9 @@ def _upsert(db: Session, fingerprint: str, **fields) -> tuple[Alert, bool]:
         select(Alert).where(Alert.fingerprint == fingerprint, Alert.status.in_(UNRESOLVED))
     ).one_or_none()
     if existing is not None:
-        for key in ("title", "description", "severity"):
+        # is_simulated follows the latest run that raised the alert: a real ML run confirming an alert first raised
+        # by the mock makes it real (and the other way round).
+        for key in ("title", "description", "severity", "is_simulated"):
             if key in fields:
                 setattr(existing, key, fields[key])
         return existing, False

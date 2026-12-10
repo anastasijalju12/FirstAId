@@ -7,7 +7,9 @@ Opening state: the database is empty on OPENING_DAY (today - HISTORY_DAYS). Ever
 is produced by a day-by-day simulation that calls the real services (receipts, purchase orders,
 delivery receipts, transfers, consumption) with back-dated timestamps. Balances are therefore
 exactly the sum of stock_movements, which the script verifies at the end.
-Forecasts and recommendations come from the MockMLClient and are stored with is_simulated=true.
+Forecasts and recommendations are not invented here: at the end the seed runs the normal daily refresh with the
+configured ML service (the real model by default). If the ML service cannot be reached, or ML_CLIENT=mock, it makes
+none and says so; the daily refresh (or "Refresh all recommendations") makes them later.
 """
 
 import argparse
@@ -22,21 +24,18 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import Base, get_sessionmaker
-from app.integrations.mock_ml_client import MockMLClient
 from app.models import Location, Organization, PlanningPolicy, Resource
 from app.models.enums import (
     ConsumptionSource, Criticality, DeliveryStatus, LeadTimeSource, LocationType, ResourceCategory,
 )
 from app.schemas.inventory import ConsumptionCreate, ReceiptCreate, TransferCreate
 from app.schemas.procurement import DeliveryReceive, DeliveryUpdate
-from app.schemas.recommendations import OptimizeRequest
 from app.schemas.resources import EquipmentDetails, MedicineDetails, ResourceCreate
 from app.schemas.suppliers import OfferCreate, SupplierCreate
 from app.services import (
     alert_service,
     inventory_service,
     procurement_service,
-    recommendation_service,
     resource_service,
 )
 
@@ -347,16 +346,32 @@ class Simulation:
             DeliveryUpdate(status=DeliveryStatus.DELAYED, note="Supplier reported a production delay (synthetic)"),
         )
 
-    async def ml_outputs(self) -> None:
-        ml = MockMLClient()
-        pairs = [("MED-PARA-500", "er"), ("MED-NACL-500", "er"), ("MED-CEF-1G", "sur"), ("MED-ENOX-40", "sur"),
-                 ("MED-AMOX-500", "er")]
-        for code, loc_key in pairs:
-            await recommendation_service.optimize(
-                self.db, ml,
-                OptimizeRequest(resource_id=self.resources[code].id, location_id=self.loc[loc_key].id),
-                as_of=self.today - timedelta(days=1),  # the planning cutoff: the last completed day
-            )
+
+def ml_outputs() -> None:
+    """Forecasts and recommendations from the configured ML service, through the normal daily refresh (recorded as
+    today's run, so the scheduler does not repeat it). Nothing simulated is made here."""
+    import httpx
+
+    from app.core.config import get_settings
+    from app.integrations.ml_client import build_ml_client
+    from app.models.enums import JobTrigger
+    from app.services import refresh_service
+
+    settings = get_settings()
+    if settings.ml_client != "http":
+        print("ML_CLIENT=mock: the seed makes no forecasts or recommendations (the simulated planner makes them on "
+              "the daily refresh or 'Refresh all recommendations').")
+        return
+    url = f"{settings.ml_service_url.rstrip('/')}/ready"
+    try:
+        httpx.get(url, timeout=10).raise_for_status()
+    except httpx.HTTPError as exc:
+        print(f"ML service not reachable ({url}: {exc}). No forecasts or recommendations yet: they are made by the "
+              "daily refresh or 'Refresh all recommendations' once the ML service runs.")
+        return
+    result = asyncio.run(refresh_service.run(build_ml_client(settings), JobTrigger.SCHEDULED))
+    if result is not None:
+        print(f"Forecasts and recommendations by the ML service: {result.status.value} {result.summary}")
 
 
 def run(reset_first: bool) -> None:
@@ -374,7 +389,8 @@ def run(reset_first: bool) -> None:
             sim.day(d)
             d += timedelta(days=1)
         sim.finishing_touches()
-        asyncio.run(sim.ml_outputs())
+        db.commit()
+        ml_outputs()
         result = alert_service.evaluate_rules(db)
 
         mismatches = inventory_service.ledger_mismatches(db)

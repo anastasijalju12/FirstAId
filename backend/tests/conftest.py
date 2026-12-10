@@ -21,7 +21,9 @@ if "test" not in TEST_DATABASE_URL.rsplit("/", 1)[-1]:
 # Must happen before the app reads its settings.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_ENV"] = "test"
+# Tests never call a real ML service: the mock (or a stub) explicitly, on contract 1.0 unless a test switches to 2.0.
 os.environ["ML_CLIENT"] = "mock"
+os.environ["ML_SCHEMA_VERSION"] = "1.0"
 os.environ["DAILY_REFRESH_ENABLED"] = "false"  # tests drive the daily job directly
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
 os.environ["COOKIE_SECURE"] = "false"  # the test client talks plain http

@@ -14,8 +14,9 @@ checked against those definitions by `backend/tests/test_ml_contract.py`, so the
 
 Implementations (`backend/app/integrations/`):
 
-- `MockMLClient` — simulated output (`MOCK_MODEL`, `MOCK_OPTIMIZER`, `is_simulated: true`). Development/demo only;
-  the backend refuses `ML_CLIENT=mock` when `APP_ENV=production`.
+- `MockMLClient` — simulated output (`MOCK_MODEL`, `MOCK_OPTIMIZER`, `is_simulated: true`). Only a fallback when the
+  ML service cannot run (`start.ps1 -MockML`); the backend refuses `ML_CLIENT=mock` when `APP_ENV=production` unless
+  `ALLOW_MOCK_ML_IN_PRODUCTION=true` (which the fallback sets).
 - `HttpMLClient` — calls the endpoints above. Select with `ML_CLIENT=http` and `ML_SERVICE_URL=...`
   (timeout `ML_TIMEOUT_SECONDS`, default 30). No endpoint or business logic changes are needed to switch.
 
@@ -539,7 +540,7 @@ Person 2 could not implement 2.0 yet, so we wrote it on the backend side, in the
   and does not calibrate donors again.
 - The examples above are copied into their tests, and the responses are checked with the backend's rules.
 
-It runs as the `ml` container (`docker-compose.ml.yml`, `start.ps1 -WithML`, see [ml/README.md](../ml/README.md))
+It runs as the `ml` container of `docker-compose.yml` (the default; see [ml/README.md](../ml/README.md))
 with `ML_SCHEMA_VERSION=2.0` and `ML_OPTIMIZE_CLIENT=same`. The earlier phase 0 (forecasts only, mock optimization)
 is `ML_SCHEMA_VERSION=1.0` with `ML_OPTIMIZE_CLIENT=mock`.
 

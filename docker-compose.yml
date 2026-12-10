@@ -1,5 +1,8 @@
-# FirstAId in containers: PostgreSQL + API + web app.
-#   Start:  docker compose up -d --build      (or .\start.ps1)  ->  http://localhost:8080
+# FirstAId in containers: PostgreSQL + API + web app + ML service (person 2's model and decision engine).
+#   Start:  .\start.ps1   ->  http://localhost:8080   (fetches the ML inputs into ml/vendor once, ~400 MB, then
+#           runs docker compose up -d --build; without start.ps1 run `python ml/vendor.py` first)
+#   Fallback without the ML service (simulated planning, marked SIMULATED):  .\start.ps1 -MockML
+#           (= docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d --build)
 #   Stop:   docker compose down               (data stays in the "pgdata" volume; `down -v` deletes it)
 # Settings and secrets come from .env next to this file (see .env.example; start.ps1 creates it).
 services:
@@ -27,10 +30,12 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       SESSION_HOURS: ${SESSION_HOURS:-8}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      ML_CLIENT: ${ML_CLIENT:-mock}
-      ML_SERVICE_URL: ${ML_SERVICE_URL:-}
-      # Until a real ML service is connected, the simulated one is allowed (its results are marked SIMULATED).
-      ALLOW_MOCK_ML_IN_PRODUCTION: ${ALLOW_MOCK_ML_IN_PRODUCTION:-true}
+      # Real ML: contract 2.0, forecasts and optimization by the ml service (branch pinned in ml/vendor.py).
+      ML_CLIENT: http
+      ML_SERVICE_URL: http://ml:8001
+      ML_SCHEMA_VERSION: ${ML_SCHEMA_VERSION:-2.0}
+      ML_OPTIMIZE_CLIENT: ${ML_OPTIMIZE_CLIENT:-same}
+      ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-30}
       DAILY_REFRESH_ENABLED: ${DAILY_REFRESH_ENABLED:-true}
       DAILY_REFRESH_TIME: ${DAILY_REFRESH_TIME:-06:00}
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Belgrade}
@@ -43,8 +48,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      ml:
+        condition: service_healthy
     restart: unless-stopped
     # Not published: the web container forwards /api to it.
+
+  ml:
+    build: ./ml
+    environment:
+      OMP_NUM_THREADS: ${ML_THREADS:-2}
+    restart: unless-stopped
+    # Not published: only the backend calls it. The healthcheck waits until the model is loaded (GET /ready).
 
   frontend:
     build: ./frontend

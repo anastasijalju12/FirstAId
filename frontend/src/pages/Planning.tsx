@@ -51,9 +51,9 @@ export default function PlanningPage() {
         <p className="text-sm text-slate-600">
           The planner needs, for each medicine and location: criticality, minimum required stock, how many days an
           order should cover, and a planning lead time. Set a default per resource and override it for a location
-          where it differs. Nothing is filled in automatically: with a missing value the ML planner (contract 2.0) gives
-          a forecast but no order recommendation; the simulated planner used until then falls back to a default rule
-          and says so in the recommendation. Saving or removing a policy recalculates the affected recommendations.
+          where it differs. Nothing is filled in automatically: with a missing value the ML planner gives a forecast
+          but no order recommendation (the mock fallback, started with -MockML, uses a default rule and says so).
+          Saving or removing a policy recalculates the affected recommendations.
           Criticality levels map to illustrative service-level targets (90 / 95 / 99 / 99.9 %), not medical standards.
         </p>
         <p className="mt-2 text-sm text-slate-700">
