@@ -9,6 +9,7 @@ import ForecastsPage from "./pages/Forecasts";
 import InventoryPage from "./pages/Inventory";
 import LocationDashboardPage from "./pages/LocationDashboard";
 import LoginPage from "./pages/Login";
+import PlanningPage from "./pages/Planning";
 import ProcurementPage, { DeliveriesPage } from "./pages/Procurement";
 import RequestsPage from "./pages/Requests";
 import ResourcesPage from "./pages/Resources";
@@ -21,6 +22,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/inventory", label: "Inventory" },
   { to: "/resources", label: "Resources" },
   { to: "/forecasts", label: "Forecasts" },
+  { to: "/planning", label: "Planning policies" },
   { to: "/alerts", label: "Alerts & Recommendations", badge: "alerts" },
   { to: "/requests", label: "Order requests", badge: "requests" },
   { to: "/procurement", label: "Suppliers & Procurement" },
@@ -125,6 +127,7 @@ function Shell() {
           <Route path="/deliveries" element={<DeliveriesPage />} />
           <Route path="/requests" element={<RequestsPage />} />
           <Route path="/forecasts" element={<AdminOnly><ForecastsPage /></AdminOnly>} />
+          <Route path="/planning" element={<AdminOnly><PlanningPage /></AdminOnly>} />
           <Route path="/procurement" element={<AdminOnly><ProcurementPage /></AdminOnly>} />
           <Route path="/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
           <Route path="*" element={<div className="text-slate-600">Page not found.</div>} />

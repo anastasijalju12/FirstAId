@@ -414,3 +414,48 @@ export interface AppNotification {
   created_at: string;
   read_at: string | null;
 }
+
+// Planning policies (ML contract v2 planning_policy).
+export type Criticality = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type LeadTimeSource = "INSTITUTION" | "HISTORICAL_ESTIMATE" | "SUPPLIER_OFFER_ESTIMATE";
+export interface PolicyValue { value: number | string | null; source: "LOCATION" | "RESOURCE" | null }
+export interface EffectivePolicy {
+  resource_id: number;
+  resource_name: string;
+  category: Category;
+  location_id: number;
+  location_name: string;
+  supported: boolean;
+  tracks_expiry: boolean;
+  criticality: PolicyValue;
+  minimum_required_stock: PolicyValue;
+  coverage_days: PolicyValue;
+  lead_time_days: PolicyValue;
+  lead_time_source: LeadTimeSource | null;
+  is_synthetic: boolean;
+  missing: string[];
+  warnings: string[];
+  complete: boolean;
+  default_policy_id: number | null;
+  default_policy_version: number | null;
+  location_policy_id: number | null;
+  location_policy_version: number | null;
+}
+export interface PlanningPolicy {
+  id: number;
+  version: number;
+  resource_id: number;
+  resource_name: string;
+  location_id: number | null;
+  location_name: string | null;
+  criticality: Criticality | null;
+  minimum_required_stock: number | null;
+  coverage_days: number | null;
+  lead_time_days: number | null;
+  lead_time_source: LeadTimeSource | null;
+  is_synthetic: boolean;
+  note: string | null;
+  updated_at: string;
+  updated_by_name: string | null;
+}
+export interface LeadTimeEstimate { resource_id: number; lead_time_days: number | null; supplier_count: number; note: string }

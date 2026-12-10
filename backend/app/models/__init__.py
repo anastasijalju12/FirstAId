@@ -11,6 +11,7 @@ from app.models.medical_equipment import MedicalEquipment
 from app.models.medicine import Medicine
 from app.models.notification import Notification
 from app.models.organization import Organization
+from app.models.planning_policy import PlanningPolicy
 from app.models.procurement import ExpectedDelivery, PurchaseOrder, PurchaseOrderItem
 from app.models.purchase_request import PurchaseRequest
 from app.models.recommendation import Recommendation
@@ -34,6 +35,7 @@ __all__ = [
     "Notification",
     "PurchaseRequest",
     "Organization",
+    "PlanningPolicy",
     "PurchaseOrder",
     "PurchaseOrderItem",
     "Recommendation",

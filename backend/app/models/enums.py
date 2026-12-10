@@ -160,3 +160,20 @@ class NotificationType(StrEnum):
     REQUEST_REJECTED = "REQUEST_REJECTED"
     REQUEST_CANCELLED = "REQUEST_CANCELLED"
     NEW_RECOMMENDATIONS = "NEW_RECOMMENDATIONS"
+
+
+class Criticality(StrEnum):
+    """How critical a resource is at a location; the ML maps it to an illustrative service-level target."""
+
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class LeadTimeSource(StrEnum):
+    """Where a planning lead time comes from. SUPPLIER_OFFER_ESTIMATE is a temporary, optimistic stand-in."""
+
+    INSTITUTION = "INSTITUTION"
+    HISTORICAL_ESTIMATE = "HISTORICAL_ESTIMATE"
+    SUPPLIER_OFFER_ESTIMATE = "SUPPLIER_OFFER_ESTIMATE"
