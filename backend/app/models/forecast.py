@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, utcnow
@@ -36,5 +37,40 @@ class Forecast(Base):
     model_version: Mapped[str] = mapped_column(String(50))
     is_simulated: Mapped[bool]
     request_id: Mapped[str] = mapped_column(String(64), index=True)
+    generated_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    forecast_run_id: Mapped[int | None] = mapped_column(ForeignKey("forecast_runs.id"), index=True)
+
+
+class ForecastRunRecord(Base):
+    """One ML forecast call, kept whole (ML contract v2): the daily series, its calibration, the policy and cutoff
+    it was made for, warnings and the model. The `forecasts` rows (one per horizon) point to it. Runs are never
+    mixed: an optimization uses exactly one run per location."""
+
+    __tablename__ = "forecast_runs"
+    __table_args__ = (
+        Index("ix_forecast_runs_scope", "resource_id", "location_id", "as_of_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)
+    schema_version: Mapped[str] = mapped_column(String(8))
+    resource_id: Mapped[int | None] = mapped_column(ForeignKey("resources.id"))
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
+    category_code: Mapped[str | None] = mapped_column(String(16))
+    aggregation_level: Mapped[str] = mapped_column(String(16))
+    frequency: Mapped[ForecastFrequency] = mapped_column(db_enum(ForecastFrequency, "forecast_frequency"))
+    as_of_date: Mapped[date]  # the cutoff: last day of history
+    forecast_date: Mapped[date]  # as_of_date + 1: day 0 of the daily series
+    daily_forecast: Mapped[list | None] = mapped_column(JSONB)
+    raw_daily_forecast: Mapped[list | None] = mapped_column(JSONB)
+    calibration: Mapped[dict | None] = mapped_column(JSONB)
+    planning_policy: Mapped[dict | None] = mapped_column(JSONB)  # the policy sent (null = forecast only)
+    lead_time_days: Mapped[int | None]  # the lead time sent
+    warnings: Mapped[list | None] = mapped_column(JSONB)
+    response_metadata: Mapped[dict | None] = mapped_column(JSONB)
+    model_name: Mapped[str] = mapped_column(String(100))
+    model_version: Mapped[str] = mapped_column(String(50))
+    is_simulated: Mapped[bool]
     generated_at: Mapped[datetime]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)

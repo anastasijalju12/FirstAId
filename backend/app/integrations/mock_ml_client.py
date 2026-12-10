@@ -8,7 +8,11 @@ from datetime import date, datetime, timedelta, timezone
 from app.integrations.ml_client import MLClient
 from app.models.enums import AlertSeverity, AlertType, ForecastFrequency, RecommendationType
 from app.schemas.ml import (
+    SCHEMA_V2,
     AlertProposal,
+    Calibration,
+    ForecastMetadataV2,
+    SafetyStockDetails,
     ForecastPoint,
     ForecastRequest,
     ForecastResponse,
@@ -22,6 +26,8 @@ from app.schemas.ml import (
 MOCK_FORECAST_MODEL = ModelInfo(name="MOCK_MODEL", version="1.0", is_simulated=True)
 MOCK_OPTIMIZER_MODEL = ModelInfo(name="MOCK_OPTIMIZER", version="1.0", is_simulated=True)
 REVIEW_PERIOD_DAYS = 14
+# The ML side's illustrative service-level targets per criticality (not medical standards).
+SERVICE_LEVELS = {"LOW": 0.90, "MEDIUM": 0.95, "HIGH": 0.99, "CRITICAL": 0.999}
 
 
 def _daily_rate_from_points(points: list[ForecastPoint]) -> float:
@@ -41,6 +47,8 @@ class MockMLClient(MLClient):
         )
         days_per_period = 1 if request.frequency == ForecastFrequency.DAILY else 7
         rate = (sum(o.quantity for o in obs) / (len(obs) * days_per_period)) if obs else 0.0
+        if request.schema_version == SCHEMA_V2:
+            return self._forecast_v2(request, rate)
         points = []
         for h in request.forecast_horizons:
             predicted = round(rate * h, 1)
@@ -63,6 +71,44 @@ class MockMLClient(MLClient):
             model=MOCK_FORECAST_MODEL,
             generated_at=datetime.now(timezone.utc),
             metadata={"note": "SIMULATED: average of recent observations x horizon, +/-15% band"},
+        )
+
+    def _forecast_v2(self, request: ForecastRequest, rate: float) -> ForecastResponse:
+        steps = max(30, max(request.forecast_horizons))
+        daily = [round(rate, 3)] * steps
+        calibration = None
+        warnings = ["SIMULATED: constant average daily rate, not a model; calibration values are illustrative."]
+        policy, lead = request.planning_policy, request.inventory.lead_time_days if request.inventory else None
+        if policy is not None and lead is not None:
+            safety = max(policy.minimum_required_stock, math.ceil(rate * lead * 0.5))
+            calibration = Calibration(
+                alpha=0.0, historical_bias=0.0, backtesting_windows=0, lead_time_days=lead,
+                criticality=policy.criticality, minimum_required_stock=policy.minimum_required_stock,
+                safety_stock=safety, reorder_point=math.ceil(sum(daily[:lead]) + safety),
+                safety_stock_details=SafetyStockDetails(
+                    safety_stock=safety, statistical_stock=None, service_level=SERVICE_LEVELS[policy.criticality],
+                    sample_size=0, method="SIMULATED", limited_data=True,
+                ),
+            )
+        else:
+            warnings.append("No complete planning policy or lead time: calibration unavailable, forecast only.")
+        meta = ForecastMetadataV2(
+            forecast_date=request.as_of_date + timedelta(days=1), daily_forecast=daily, raw_daily_forecast=daily,
+            calibration=calibration, warnings=warnings,
+        )
+        return ForecastResponse(
+            schema_version=SCHEMA_V2,
+            request_id=request.request_id,
+            series=ForecastSeriesEcho(
+                resource_id=request.series.resource_id,
+                category_code=request.series.category_code,
+                aggregation_level=request.series.aggregation_level,
+            ),
+            forecast=[ForecastPoint(horizon_days=h, predicted_quantity=round(sum(daily[:h]), 2))
+                      for h in request.forecast_horizons],
+            model=MOCK_FORECAST_MODEL,
+            generated_at=datetime.now(timezone.utc),
+            metadata=meta.model_dump(mode="json"),
         )
 
     async def optimize(self, request: OptimizationRequest) -> OptimizationResponse:

@@ -1,4 +1,5 @@
 import datetime as dt
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -73,6 +74,15 @@ class ForecastRun(BaseModel):
     is_simulated: bool
     generated_at: dt.datetime
     points: list[ForecastPointRead]
+    # ML contract v2 (null for 1.0 runs)
+    schema_version: str = "1.0"
+    as_of_date: dt.date | None = None
+    daily_forecast: list[float] | None = None
+    raw_daily_forecast: list[float] | None = None
+    calibration: dict[str, Any] | None = None
+    planning_policy: dict[str, Any] | None = None
+    lead_time_days: int | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class HistoryPoint(BaseModel):

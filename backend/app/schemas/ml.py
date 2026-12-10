@@ -1,4 +1,7 @@
-"""Backend <-> ML component contract (schema_version 1.0). See docs/ML_CONTRACT.md.
+"""Backend <-> ML component contract (schema_version 1.0 and 2.0). See docs/ML_CONTRACT.md.
+
+Version 2.0 keeps every 1.0 field and adds the planning policy, the planning cutoff, the daily forecast with its
+calibration, donor forecasts for transfers, and purchase proposals without a supplier (the user picks one).
 
 The contract is model-agnostic: it carries data and context, never assumptions about the algorithm.
 Optional fields use null for "unknown"; null is never the same as 0.
@@ -11,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.models.enums import (
     AlertSeverity,
+    Criticality,
+    LeadTimeSource,
     AlertType,
     DeliveryStatus,
     ForecastFrequency,
@@ -19,6 +24,8 @@ from app.models.enums import (
 )
 
 SCHEMA_VERSION = "1.0"
+SCHEMA_V2 = "2.0"
+SUPPORTED_SCHEMA_VERSIONS = ("1.0", "2.0")
 
 ML_ALERT_TYPES = {AlertType.PREDICTED_SHORTAGE, AlertType.DEMAND_SPIKE, AlertType.EXCESS_STOCK,
                   AlertType.INSUFFICIENT_CAPACITY}
@@ -95,6 +102,23 @@ class InventorySnapshot(_Contract):
     )
 
 
+class PlanningPolicyInfo(_Contract):
+    """v2: the institution's planning policy for this resource at this location (all fields known, or the whole
+    object is null and the request is forecast-only)."""
+
+    criticality: Criticality
+    minimum_required_stock: int = Field(ge=0)
+    coverage_days: int = Field(ge=1, le=30)
+    tracks_expiry: bool
+    lead_time_source: LeadTimeSource | None = Field(
+        default=None, description="Where inventory.lead_time_days comes from (informational)."
+    )
+
+
+# Fields that exist only in schema_version 2.0; a 1.0 request is sent without them.
+V2_FORECAST_REQUEST_FIELDS = {"as_of_date", "planning_policy"}
+
+
 class ForecastRequest(_Contract):
     schema_version: str = SCHEMA_VERSION
     request_id: str = Field(min_length=1, max_length=64)
@@ -106,6 +130,15 @@ class ForecastRequest(_Contract):
     context: ForecastContext = Field(default_factory=ForecastContext)
     inventory: InventorySnapshot | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # --- v2
+    as_of_date: dt.date | None = Field(default=None, description="v2: the cutoff; history ends on this day.")
+    planning_policy: PlanningPolicyInfo | None = Field(
+        default=None, description="v2: null = no complete policy, forecast only (calibration unavailable)."
+    )
+
+    def to_wire(self) -> dict[str, Any]:
+        exclude = V2_FORECAST_REQUEST_FIELDS if self.schema_version == SCHEMA_VERSION else None
+        return self.model_dump(mode="json", exclude=exclude)
 
     @field_validator("historical_observations")
     @classmethod
@@ -142,6 +175,46 @@ class ForecastSeriesEcho(_Contract):
     resource_id: int | None
     category_code: str | None
     aggregation_level: Literal["PRODUCT", "CATEGORY"]
+
+
+class SafetyStockDetails(_Contract):
+    safety_stock: float = Field(ge=0)
+    statistical_stock: float | None = Field(default=None, ge=0)
+    service_level: float = Field(gt=0, lt=1)
+    sample_size: int = Field(ge=0)
+    method: str
+    limited_data: bool
+
+
+class Calibration(_Contract):
+    """v2: adaptive calibration of the forecast and the resulting safety stock (planning estimates, no guarantee)."""
+
+    alpha: float = Field(ge=0, le=1)
+    historical_bias: float
+    backtesting_windows: int = Field(ge=0)
+    lead_time_days: int = Field(ge=1, le=30)
+    criticality: Criticality
+    minimum_required_stock: float = Field(ge=0)
+    safety_stock: float = Field(ge=0)
+    reorder_point: float = Field(ge=0)
+    safety_stock_details: SafetyStockDetails
+
+
+class ForecastMetadataV2(_Contract):
+    """v2: response metadata. daily_forecast[0] is the day after the cutoff."""
+
+    forecast_date: dt.date
+    daily_forecast: list[float] = Field(min_length=1)
+    raw_daily_forecast: list[float] | None = None
+    calibration: Calibration | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+    @field_validator("daily_forecast", "raw_daily_forecast")
+    @classmethod
+    def _non_negative(cls, v: list[float] | None) -> list[float] | None:
+        if v is not None and any(not (q >= 0) or q == float("inf") for q in v):
+            raise ValueError("daily values must be finite and non-negative")
+        return v
 
 
 class ForecastResponse(_Contract):

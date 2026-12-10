@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     ml_client: Literal["mock", "http"] = "mock"
     ml_service_url: str | None = None
     ml_timeout_seconds: float = 30.0
+    # Contract version sent to the ML component. Switch to 2.0 only when both sides support it (agreed 10.12.2026).
+    ml_schema_version: Literal["1.0", "2.0"] = "1.0"
+    # Phase 0: real forecasts over HTTP while the ML side has no /ml/optimize yet. "mock" keeps optimization
+    # simulated (its recommendations stay marked SIMULATED); "same" uses ML_CLIENT for both.
+    ml_optimize_client: Literal["same", "mock"] = "same"
     # Mock ML output is never acceptable as real output in production unless explicitly allowed.
     allow_mock_ml_in_production: bool = False
 

@@ -34,7 +34,7 @@ class HttpMLClient(MLClient):
             raise MLIntegrationError(f"ML service returned non-JSON body for {path}") from exc
 
     async def forecast(self, request: ForecastRequest) -> ForecastResponse:
-        data = await self._post("/ml/forecast", request.model_dump(mode="json"))
+        data = await self._post("/ml/forecast", request.to_wire())
         try:
             return ForecastResponse.model_validate(data)
         except ValidationError as exc:

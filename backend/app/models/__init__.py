@@ -3,7 +3,7 @@
 from app.models.alert import Alert
 from app.models.batch import Batch
 from app.models.consumption import ConsumptionRecord
-from app.models.forecast import Forecast
+from app.models.forecast import Forecast, ForecastRunRecord
 from app.models.inventory import InventoryBalance
 from app.models.job_run import JobRun
 from app.models.location import Location
@@ -26,6 +26,7 @@ __all__ = [
     "ConsumptionRecord",
     "ExpectedDelivery",
     "Forecast",
+    "ForecastRunRecord",
     "InventoryBalance",
     "JobRun",
     "Location",
