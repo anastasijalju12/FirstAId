@@ -7,7 +7,7 @@ transfer with recommendation_id, which marks it COMPLETED.
 
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import ValidationError
 
@@ -525,7 +525,8 @@ def modify(db: Session, rec_id: int, data: RecommendationUpdate) -> Recommendati
     return get_recommendation(db, rec_id)
 
 
-def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResult:
+def accept(db: Session, rec_id: int, data: RecommendationDecision, *, ordered_at: datetime | None = None) -> AcceptResult:
+    """ordered_at: back-dated order time (demo seed only); default now."""
     rec = _lock(db, rec_id)
     _require_decidable(rec)
     check_version(rec, data.version, f"Recommendation #{rec_id}")
@@ -557,6 +558,7 @@ def accept(db: Session, rec_id: int, data: RecommendationDecision) -> AcceptResu
             ],
             note=data.note or f"Created from recommendation #{rec.id}",
             recommendation_id=rec.id,
+            ordered_at=ordered_at,
         )
         purchase_order = po
     else:

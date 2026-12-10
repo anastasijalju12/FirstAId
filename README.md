@@ -106,6 +106,19 @@ The API is at http://localhost:8000/api/v1. Interactive docs are at http://local
 
 `python -m app.seed --reset` empties all tables and rebuilds the demo data through the same services the API uses. Run it any time you want a clean demo.
 
+### The demo data
+
+The seed simulates 210 days of a synthetic health centre, day by day: a central pharmacy warehouse that buys from three suppliers and tops up two ward stores twice a week, daily consumption recorded by each ward's user, a winter rise for respiratory medicines and one week of high infusion use. It is built so that each feature has one clear example and the lists stay short:
+
+- **The ML service** (asked at the end through the normal daily refresh) should propose a purchase of Amoxicillin for the Emergency Department (winter demand, the last order was not placed) and a transfer of Ceftriaxone from central to the Surgery Ward (it keeps a small stock; the plan adds a purchase for the rest). It should raise a predicted-shortage alert for each. The other pairs need no action.
+- **Rule alerts:** an expired batch of Paracetamol at the Emergency Department (try "Write off"), an Ibuprofen batch expiring in 12 days, and a delayed infusion pump delivery.
+- **History:**
+  - an earlier ML purchase that was accepted and received (completed), and an ML transfer that was rejected with a reason;
+  - order requests: one approved and delivered, one rejected, one waiting for an administrator;
+  - an expired batch written off, a stock count correction, a partially received purchase order and deliveries in transit.
+
+The ML outputs need the ML service. Without it, the seed makes none and the daily refresh makes them later. Measured with the real ML service: 5 open alerts and 3 pending recommendations; the seed takes about 1.5 minutes.
+
 ### 3. Frontend
 
 ```powershell

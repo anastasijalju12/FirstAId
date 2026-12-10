@@ -391,3 +391,24 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
     run was real and raised alerts. Alerts that only the mock raised are listed, not changed.
   - **Plan risk text:** now also shows dropping below safety stock and expiring stock. Before, a plan made only to
     restore safety stock read "no shortage" both without and with the plan.
+- **decision** (owner's request, 10.12.2026) A new demo seed: one clear example per feature, fewer alerts.
+  - **Unchanged:** the mechanism (a day-by-day simulation through the real services; synthetic and labelled; runs
+    only on an empty database).
+  - **Wards** hold more than the 30-day planning horizon plus safety stock, so most pairs need no action.
+  - **Two engineered cases:** Amoxicillin, delivered straight to the ER, has winter demand and an order not placed,
+    so the ML service proposes a PURCHASE. Ceftriaxone at Surgery has a small par level, so it proposes a TRANSFER
+    from central (plus a purchase for the rest).
+  - **History from the ML service:**
+    - The recommendations in the history are real ML outputs at past cutoffs: a purchase accepted and received, and
+      a transfer rejected.
+    - Their timestamps are back-dated to that day, and their alerts are resolved.
+    - Without the ML service, this part is left out.
+  - **Users:** demo users are created at the start, so consumption, requests and decisions are attributed to them.
+  - **Small additions for back-dating (seed only):** an `ordered_at` argument on `recommendation_service.accept` and
+    `request_service.approve`, and `occurred_at` on `write_off_expired`.
+  - **Measured on a fresh Docker stack:**
+    - 18/18 pairs; 3 pending recommendations (Amoxicillin purchase 62; Ceftriaxone transfer 23 + purchase 80).
+    - 5 open alerts: an expired batch, a batch expiring soon, a delayed delivery, and 2 predicted shortages.
+    - Order requests approved / rejected / waiting.
+    - Ledger consistent; nothing simulated.
+  - **Test:** `test_seed.py` runs the seed without ML.

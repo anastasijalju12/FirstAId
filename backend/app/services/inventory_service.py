@@ -426,6 +426,7 @@ def adjust(db: Session, data: AdjustmentCreate, *, occurred_at: datetime | None 
 def write_off_expired(
     db: Session, *, location_id: int | None = None, resource_id: int | None = None,
     batch_ids: list[int] | None = None, dry_run: bool = False, today: date | None = None,
+    occurred_at: datetime | None = None,
 ) -> ExpiredWriteOffResult:
     """Sets the unreserved stock of every expired batch (expiry date before today: the expiry date is the last usable
     day) to 0, with ADJUSTMENT movements noted "Expired write-off", in one transaction with the balances locked.
@@ -446,7 +447,7 @@ def write_off_expired(
         q = q.where(InventoryBalance.batch_id.in_(batch_ids))
     if not dry_run:
         q = q.with_for_update(of=InventoryBalance)
-    op = _Operation()
+    op = _Operation(occurred_at=occurred_at)
     items: list[ExpiredWriteOffItem] = []
     for b in db.scalars(q).all():
         amount = b.quantity - b.reserved_quantity

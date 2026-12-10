@@ -3,7 +3,7 @@
 Every state change locks the request row (SELECT ... FOR UPDATE) and checks status and version inside the same
 transaction, so two admins approving at the same moment produce exactly one purchase order."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 from sqlalchemy import select
@@ -163,7 +163,9 @@ def cancel(db: Session, actor: Actor, request_id: int, data: PurchaseRequestCanc
     return get(db, actor, r.id)
 
 
-def approve(db: Session, actor: Actor, request_id: int, data: PurchaseRequestApprove) -> PurchaseRequestRead:
+def approve(db: Session, actor: Actor, request_id: int, data: PurchaseRequestApprove, *,
+            ordered_at: datetime | None = None) -> PurchaseRequestRead:
+    """ordered_at: back-dated order time (demo seed only); default now."""
     r = _get(db, actor, request_id, lock=True)
     _check_open(r, data.version)
     if procurement_service.current_offer(db, data.supplier_id, r.resource_id) is None:
@@ -174,6 +176,7 @@ def approve(db: Session, actor: Actor, request_id: int, data: PurchaseRequestApp
         items=[{"resource_id": r.resource_id, "destination_location_id": r.location_id, "quantity": quantity,
                 "unit_price": data.unit_price, "expected_date": data.expected_date}],
         note=f"From order request #{r.id}" + (f": {data.review_note}" if data.review_note else ""),
+        ordered_at=ordered_at,
     )
     r.status = PurchaseRequestStatus.APPROVED
     r.reviewed_by_user_id, r.reviewed_at, r.review_note = actor.id, utcnow(), data.review_note
