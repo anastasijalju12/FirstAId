@@ -7,7 +7,7 @@ Without it the Docker build downloads the same pinned inputs itself. Use it wher
 containers (e.g. antivirus TLS scanning): the downloads then happen here, on the host, with the host's trust store,
 and are checked the same way (wheel hashes, the model file's SHA-256). Run it with Python 3.10+ on the host.
 
-Everything goes to ml-service/vendor/ (git-ignored, about 400 MB).
+Everything goes to ml-service/vendor/ (git-ignored, about 320 MB).
 """
 
 import argparse

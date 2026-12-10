@@ -24,6 +24,8 @@ An AI-powered decision support system for predictive inventory management and pr
 
 ## Getting Started
 
+In FirstAId this service runs as the `ml` container of `docker-compose.yml`; see [docker/README.md](docker/README.md). To run it by hand, from `src/ml`:
+
 Install dependencies:
 
 `pip install -r requirements.txt`
@@ -48,7 +50,7 @@ The service implements the FirstAId backend contract (docs/ML_CONTRACT.md in the
 - `GET /ready` answers 200 once the model is loaded (it is loaded at startup).
 - `CHRONOS_MODEL_DIR` can point to a local copy of the weights (default: the Hugging Face id).
 
-Tests: `cd src/ml && pytest` (they use a stand-in for the model, and the real one when `CHRONOS_MODEL_DIR` is set).
+Tests: `cd src/ml && pytest` (they use a stand-in for the model, and the real one when `CHRONOS_MODEL_DIR` is set). In Docker, see "Tests" in the FirstAId README.
 What changed and why: [CHANGES_FOR_REVIEW.md](CHANGES_FOR_REVIEW.md).
 
 Run the Digital Twin simulation:
@@ -57,6 +59,4 @@ Run the Digital Twin simulation:
 
 ## Current Status
 
-Initial prototype developed for the FirstAId hackathon. Core algorithms have been implemented and locally tested using synthetic data.
-
-Full backend integration and updated API contract are pending. The system provides recommendations rather than executing procurement decisions autonomously.
+Developed for the FirstAId hackathon and tested with synthetic data. It is integrated with the FirstAId backend through contract 2.0 (both calls), and this copy in the FirstAId repository is now the main source (see [UPSTREAM.md](UPSTREAM.md)). The system provides recommendations rather than executing procurement decisions autonomously: a person accepts, modifies or rejects each one in FirstAId.

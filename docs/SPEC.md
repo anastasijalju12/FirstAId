@@ -1,6 +1,9 @@
 # FirstAId — technical spec
 
-> English summary of the original specification. Where it differs from [DECISIONS.md](DECISIONS.md), DECISIONS.md wins.
+> **Original specification** (English summary), kept as it was written at the start. The app has grown since: sign-in
+> and roles, local users and order requests, notifications, planning policies, the daily refresh, contract 2.0 and the
+> ML service in `ml-service/`. Where this differs from the code, see [ARCHITECTURE.md](ARCHITECTURE.md) for how it
+> works now and [DECISIONS.md](DECISIONS.md) for what changed and why; both win over this file.
 
 Role: implement person 1's part — DB, resources & inventory, suppliers, procurement, backend REST API, dashboard frontend, and integration with the ML component through a defined interface. ML algorithms/optimization are person 2's job: do NOT implement them; provide a stable documented interface + mock.
 

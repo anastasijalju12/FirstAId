@@ -542,8 +542,9 @@ Person 2 could not implement 2.0 yet, so we wrote it on the backend side, in the
 - The examples above are copied into their tests, and the responses are checked with the backend's rules.
 
 It runs as the `ml` container of `docker-compose.yml` (the default; see [ml-service/docker/README.md](../ml-service/docker/README.md))
-with `ML_SCHEMA_VERSION=2.0` and `ML_OPTIMIZE_CLIENT=same`. The earlier phase 0 (forecasts only, mock optimization)
-is `ML_SCHEMA_VERSION=1.0` with `ML_OPTIMIZE_CLIENT=mock`.
+with `ML_SCHEMA_VERSION=2.0` and `ML_OPTIMIZE_CLIENT=same`. Real forecasts with a simulated optimization (the
+first integration step) is still possible with `ML_SCHEMA_VERSION=1.0` and `ML_OPTIMIZE_CLIENT=mock`; the
+recommendations are then marked SIMULATED.
 
 Implementation notes, also in their CHANGES_FOR_REVIEW.md:
 

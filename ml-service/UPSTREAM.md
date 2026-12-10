@@ -17,3 +17,5 @@ Not from upstream (FirstAId's deployment files):
 - `Dockerfile`, `.dockerignore`, `UPSTREAM.md`;
 - `docker/` (entry point, pinned dependencies, model fetch, offline inputs);
 - `vendor/README.md`.
+
+Changed here since the copy: `README.md` (how it runs in FirstAId, current status).

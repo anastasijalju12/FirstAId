@@ -19,7 +19,7 @@ The backend uses this service with **contract 2.0** for both calls (`ML_SCHEMA_V
 - `/ml/forecast` returns the calibrated daily forecast, with the safety stock and reorder point.
 - `/ml/optimize` is their decision engine. Purchases come without a supplier, and transfers name their batches.
 
-Nothing is marked SIMULATED. Resource/location pairs without a complete planning policy get a forecast but no plan (an empty plan with a warning). The earlier phase 0 setup still works: set `ML_SCHEMA_VERSION=1.0` and `ML_OPTIMIZE_CLIENT=mock` in `.env`.
+Nothing is marked SIMULATED. Resource/location pairs without a complete planning policy get a forecast but no plan (an empty plan with a warning). Real forecasts with a simulated optimization (the first integration step) still work: set `ML_SCHEMA_VERSION=1.0` and `ML_OPTIMIZE_CLIENT=mock` in `.env`; the recommendations are then marked SIMULATED.
 
 ## Build
 
@@ -29,7 +29,7 @@ Nothing is marked SIMULATED. Resource/location pairs without a complete planning
 - **Offline (opt-in).** If HTTPS inside Docker is blocked, first run this on the host:
 
   ```powershell
-  python ml-service\docker\vendor.py   # once: fetches and verifies the wheels and the model into ml-service\vendor (~400 MB)
+  python ml-service\docker\vendor.py   # once: fetches and verifies the wheels and the model into ml-service\vendor (~320 MB)
   ```
 
   The build then installs from `ml-service\vendor` and needs no network. `start.ps1` says when it uses it.

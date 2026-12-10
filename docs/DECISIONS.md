@@ -5,7 +5,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
 
 ## Scope and conventions
 
-- **agreed** Everything in English (UI, code, API, docs). No login/auth.
+- **agreed** Everything in English (UI, code, API, docs). No login/auth. *(Superseded in round 2: sign-in with
+  ADMIN and LOCAL_USER roles, see "Round 2 (part B)".)*
 - **agreed** Repo layout: `backend/` (FastAPI), `frontend/` (React + TS + Vite), `docker-compose.yml`, `docs/`.
 - **implementation** Quantities are integers in the resource's `unit` (packages, vials, pieces...). Money is
   `NUMERIC(12,2)` in the DB and a JSON number in the API; currency comes from the `CURRENCY` setting (default RSD).
@@ -269,7 +270,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   never re-seeds.
 - **decision** In containers APP_ENV defaults to `production` (JWT_SECRET mandatory, enforced by compose and by the
   settings check). ALLOW_MOCK_ML_IN_PRODUCTION defaults to true until a real ML service is connected; mock results
-  stay marked SIMULATED. Secrets live only in the git-ignored root `.env`. `start.ps1` generates missing ones with a
+  stay marked SIMULATED. *(Superseded: the default is now false; only `docker-compose.mock.yml` sets it, see "Mock
+  fallback" under ML integration 2.0.)* Secrets live only in the git-ignored root `.env`. `start.ps1` generates missing ones with a
   cryptographic RNG and never prints them. It reuses the local demo passwords from `backend/.env`, so the same demo
   sign-ins work in both setups.
 - **tested** Fresh volume: all 10 migrations, seed (ledger check passed), 3 demo users, and the daily-run catch-up
@@ -322,16 +324,20 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   donor without a forecast). Failures report their stage.
 - **implementation** Seed: 210 days of history (≥ 180 completed days per pair for calibration) and synthetic
   policies (`is_synthetic`), one pair group deliberately without a lead time to show the incomplete case.
+  *(Superseded by the new demo seed: every pair has a complete policy, one clear example per feature; see README.)*
 - **decision** Docker phase 0: person 2's service (forecast 1.0 only today) runs as the `ml` container; the backend
   uses it for forecasts and the marked mock for optimization (`ML_OPTIMIZE_CLIENT=mock`, `SplitMLClient`).
   Their code is copied in unchanged at a pinned commit; `ml/serve.py` (ours) loads the model at startup from the
   weights baked into the image and adds `/ready` for the healthcheck. One worker (each would hold a model copy).
+  *(Superseded: contract 2.0 for both calls is the default, and the code lives in `ml-service/`; see the entries
+  below.)*
 - **decision** The ML image builds **offline** from inputs that `ml/vendor.py` fetches and verifies on the host
   (hash-pinned wheels resolved for Linux with uv, the model file checked against the Hub's SHA-256 for the pinned
   revision, the code at the pinned commit). Reason: reproducible, verifiable builds, and on the development machine
   the antivirus intercepts HTTPS from containers (containers do not trust its certificate), so pip/git inside a
-  build fail. We did not add the antivirus root certificate to the image.
-- **tested** `docker build --network=none` of the ML image; `start.ps1 -WithML`; container ready in 14 s (model load
+  build fail. We did not add the antivirus root certificate to the image. *(Superseded: the default build now
+  downloads the pinned, hash-checked inputs; `ml-service/docker/vendor.py` is the offline opt-in.)*
+- **tested** (phase 0, historical) `docker build --network=none` of the ML image; `start.ps1 -WithML`; container ready in 14 s (model load
   0.15 s); forecast cold 1.1 s, warm 14–23 ms (90/180/210 days); full refresh of the demo data (18 pairs) 1.8–2.6 s
   with real forecasts stored as not simulated and mock recommendations marked SIMULATED. `ML_TIMEOUT_SECONDS` stays
   30 (to be re-measured for 2.0 calibration, ~31 model calls per forecast).
@@ -357,7 +363,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   adds an optional earliest order date (the run day). Everything is listed in their `CHANGES_FOR_REVIEW.md`.
 - **implementation** `-WithML` now runs contract 2.0 for both calls (`ML_SCHEMA_VERSION=2.0`,
   `ML_OPTIMIZE_CLIENT=same`). `vendor.py` pins the branch commit and fetches it from `ML_REPO_SOURCE` (a local
-  clone) until it is pushed; `start.ps1` vendors again when the pinned commit changes.
+  clone) until it is pushed; `start.ps1` vendors again when the pinned commit changes. *(Superseded: the ML is the
+  default without `-WithML`, and the code is in `ml-service/`, so `ML_REPO_SOURCE` is gone.)*
 - **implementation** In 2.0 a donor's `available_stock` is the sum of its batches, expired ones included, as for the
   recipient. Before, it left expired stock out, so the ML side rejected such a donor (batches ≠ stock).
 - **tested** On the owner's running instance, data kept: the morning run took 5.3 s on a fresh container and
@@ -429,7 +436,8 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
   - **Tested:** offline build and the stack rebuilt with the data kept (refresh-all 18/18 pairs, real ML, 7 s);
     person 2's tests in the image (29 passed); the model download and hash check on the host. The online package
     download could not be tested on this machine (its antivirus blocks HTTPS inside Docker, as before); it uses the
-    same lock file that `vendor.py` downloads from successfully.
+    same lock file that `vendor.py` downloads from successfully. *(Tested later the same day with the antivirus
+    paused, on a fresh clone: 47 packages and the model downloaded and verified, `start.sh` ran end to end.)*
 - **decision** (owner's report of "limited_data: only 6 backtest errors", 10.12.2026) A forecast is made from up to
   365 days of history (`FORECAST_HISTORY_DAYS`), or all there is. Before, it used 90 days, the same as the
   Forecasts page's chart range.
@@ -459,3 +467,6 @@ implementation where the spec left room (marked **implementation**). Spec: [SPEC
     between `-MockML` and a normal start), nginx kept the old backend address and answered 502, so `start.ps1`
     waited 10 minutes. nginx now resolves `backend` through Docker's DNS every 10 s.
   - **Test:** `test_daily_run_made_by_the_mock_is_redone_with_the_real_ml`.
+- **implementation** (10.12.2026) Documentation rewritten from the code: README (quick start, demo data,
+  configuration table, troubleshooting), new [ARCHITECTURE.md](ARCHITECTURE.md) and [USER_GUIDE.md](USER_GUIDE.md).
+  Older entries above were kept and marked *(Superseded: ...)* where the code has changed since.
