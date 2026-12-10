@@ -29,7 +29,8 @@ def consume(client, resource_id, location_id, qty, days_ago):
 
 @pytest.fixture
 def stocked(client, world):
-    """Two active resources with stock at two locations, one inactive resource with stock (skipped)."""
+    """An active medicine with stock at two locations, reusable equipment (not planned by the ML component) and an
+    inactive resource with stock (both skipped)."""
     med = create_medicine(client)
     eq = create_equipment(client)
     old = create_medicine(client, code="MED-OLD", name="Old drug", atc="N02BE02")
@@ -37,7 +38,7 @@ def stocked(client, world):
     receive(client, med["id"], world["ward"], 50, batch="W1")
     receive(client, eq["id"], world["ward"], 2)
     receive(client, old["id"], world["ward"], 5, batch="O1")
-    consume(client, med["id"], world["ward"], 9, 0)  # history starts at the first receipt (today)
+    consume(client, med["id"], world["ward"], 9, 1)  # yesterday: the ML gets completed days only
     assert client.delete(f"/api/v1/resources/{old['id']}").status_code == 200
     client.post("/api/v1/supplier-offers", json={"supplier_id": world["supplier"], "resource_id": med["id"],
                                                  "unit_price": "5.00", "lead_time_days": 3, "available_quantity": 9999})
@@ -45,14 +46,14 @@ def stocked(client, world):
 
 
 class FailingFor(MockMLClient):
-    """Mock ML that fails for one resource."""
+    """Mock ML that fails for one location."""
 
-    def __init__(self, resource_id):
+    def __init__(self, location_id):
         super().__init__()
-        self.resource_id = resource_id
+        self.location_id = location_id
 
     async def optimize(self, request):
-        if request.resource.resource_id == self.resource_id:
+        if request.location.location_id == self.location_id:
             raise RuntimeError("optimizer unavailable for this resource")
         return await super().optimize(request)
 
@@ -70,14 +71,13 @@ def runs(db):
 def test_manual_refresh_all(client, stocked, world, db):
     assert refresh_service.candidate_pairs() == [
         (stocked["med"]["id"], world["central"]), (stocked["med"]["id"], world["ward"]),
-        (stocked["eq"]["id"], world["ward"]),
     ]
     r = client.post("/api/v1/recommendations/refresh-all")
     assert r.status_code == 200, r.text
     job = r.json()
     assert job["trigger"] == "MANUAL" and job["status"] == "SUCCEEDED"
     s = job["summary"]
-    assert (s["pairs_total"], s["processed"], s["failed"]) == (3, 3, 0)
+    assert (s["pairs_total"], s["processed"], s["failed"]) == (2, 2, 0)
     assert s["recommendations_created"] >= 1 and s["is_simulated"] is True
     recs = client.get("/api/v1/recommendations", params={"open_only": True}).json()
     assert len(recs) == s["recommendations_created"]
@@ -105,15 +105,15 @@ def test_manual_refresh_all(client, stocked, world, db):
 
 
 def test_one_failing_pair_does_not_stop_the_rest(client, stocked, world):
-    app.dependency_overrides[get_ml_client] = lambda: FailingFor(stocked["eq"]["id"])
+    app.dependency_overrides[get_ml_client] = lambda: FailingFor(world["central"])
     try:
         job = client.post("/api/v1/recommendations/refresh-all").json()
     finally:
         app.dependency_overrides.pop(get_ml_client, None)
     assert job["status"] == "PARTIAL"
     s = job["summary"]
-    assert (s["pairs_total"], s["processed"], s["failed"]) == (3, 2, 1)
-    assert s["failures"][0]["resource_id"] == stocked["eq"]["id"]
+    assert (s["pairs_total"], s["processed"], s["failed"]) == (2, 1, 1)
+    assert s["failures"][0]["location_id"] == world["central"]
     assert "optimizer unavailable" in s["failures"][0]["error"]
 
 

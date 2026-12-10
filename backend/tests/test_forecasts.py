@@ -74,12 +74,14 @@ def test_generate_forecast_with_mock(client, world, db):
     r = client.post("/api/v1/forecasts/generate", json={"resource_id": med["id"], "location_id": world["ward"]})
     assert r.status_code == 201, r.text
     out = r.json()
-    # history starts when tracking started (6 days ago); days without consumption are real zeros
-    assert [p["quantity"] for p in out["history"]] == [0, 10, 6, 0, 8, 0, 0]
+    # history starts when tracking started (6 days ago) and ends at the planning cutoff (yesterday, the last
+    # completed day); days without consumption are real zeros
+    assert [p["quantity"] for p in out["history"]] == [0, 10, 6, 0, 8, 0]
+    assert out["history"][-1]["date"] == (TODAY - timedelta(days=1)).isoformat()
     run = out["run"]
     assert run["is_simulated"] is True and run["model_name"] == "MOCK_MODEL"
     assert [p["horizon_days"] for p in run["points"]] == [7, 14, 30]
-    rate = 24 / 7
+    rate = 24 / 6
     assert run["points"][0]["predicted_quantity"] == pytest.approx(round(rate * 7, 1))
     stored = client.get("/api/v1/forecasts", params={"resource_id": med["id"]}).json()
     assert len(stored) == 3 and {f["request_id"] for f in stored} == {run["request_id"]}
@@ -88,13 +90,17 @@ def test_generate_forecast_with_mock(client, world, db):
 
 
 def test_forecast_without_history_and_validation(client, world):
-    eq = create_equipment(client)
-    r = client.post("/api/v1/forecasts/generate", json={"resource_id": eq["id"]})
+    med = create_medicine(client)
+    r = client.post("/api/v1/forecasts/generate", json={"resource_id": med["id"]})
     assert r.status_code == 201
     assert r.json()["history"] == [] and r.json()["run"]["points"][0]["predicted_quantity"] == 0
     assert client.post("/api/v1/forecasts/generate", json={}).status_code == 422
-    assert client.post("/api/v1/forecasts/generate", json={"resource_id": eq["id"],
+    assert client.post("/api/v1/forecasts/generate", json={"resource_id": med["id"],
                                                            "horizons": [0]}).status_code == 422
+    # Reusable equipment is not forecast by the ML component (agreed with person 2, 10.12.2026).
+    eq = create_equipment(client)
+    r = client.post("/api/v1/forecasts/generate", json={"resource_id": eq["id"]})
+    assert r.status_code == 422 and "equipment" in r.json()["detail"]
     assert client.post("/api/v1/forecasts/generate", json={"resource_id": 999}).status_code == 404
 
 
@@ -240,16 +246,8 @@ def test_invalid_optimization_is_rejected(client, world, db, http_ml):
     assert client.get("/api/v1/recommendations").json() == []
 
 
-def test_mock_optimization_for_equipment(client, world, db):
+def test_equipment_is_not_optimized(client, world, db):
     eq = create_equipment(client)
     history(db, eq["id"], world["ward"], {d: 2 for d in range(1, 10)}, start_days_ago=10, batch=None)
-    client.post("/api/v1/supplier-offers", json={"supplier_id": world["supplier"], "resource_id": eq["id"],
-                                                 "unit_price": "100", "lead_time_days": 5})
-    # leave the ward almost empty so the mock proposes a purchase
-    client.post("/api/v1/inventory/adjustments", json={"resource_id": eq["id"], "location_id": world["ward"],
-                                                       "quantity_change": -975, "note": "test setup"})
     r = client.post("/api/v1/recommendations/generate", json={"resource_id": eq["id"], "location_id": world["ward"]})
-    assert r.status_code == 201, r.text
-    recs = r.json()["recommendations"]
-    assert recs and all(x["is_simulated"] for x in recs)
-    assert recs[0]["recommendation_type"] == "PURCHASE" and recs[0]["supplier_id"] == world["supplier"]
+    assert r.status_code == 422 and "equipment" in r.json()["detail"]

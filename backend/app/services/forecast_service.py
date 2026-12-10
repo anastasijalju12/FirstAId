@@ -27,7 +27,8 @@ from app.schemas.ml import (
     Observation,
     SeriesDescriptor,
 )
-from app.services import inventory_service, procurement_service
+from app.services import inventory_service, planning_service, procurement_service
+from app.services.cutoff import planning_cutoff
 from app.services.lookup import get_location, get_resource
 
 
@@ -46,21 +47,27 @@ def build_history(
 ) -> list[Observation]:
     """Consumption time series from consumption_records (transfers are never included).
 
-    The series starts at the first day the resource was tracked (first stock movement) or
-    `history_days` ago, whichever is later; inside that range a day without consumption is a real 0.
-    Before tracking started there is no data, so nothing is sent (missing is not zero).
-    The last point is `as_of` (default today) and may be a partial day.
+    The series starts at the first day the resource was tracked (first stock movement or first recorded
+    consumption day) or `history_days` ago, whichever is later; inside that range a day without consumption is a
+    real 0. Before tracking started there is no data, so nothing is sent (missing is not zero).
+    The last point is `as_of`. Requests to the ML pass the planning cutoff (the last completed day); the default,
+    today, is only used for display and may be a partial day.
     """
     as_of = as_of or date.today()
     if not resource_ids:
         return []
     first_q = select(func.min(StockMovement.created_at)).where(StockMovement.resource_id.in_(resource_ids))
+    first_c = select(func.min(ConsumptionRecord.date)).where(ConsumptionRecord.resource_id.in_(resource_ids))
     if location_id is not None:
         first_q = first_q.where(StockMovement.location_id == location_id)
-    first_tracked: datetime | None = db.scalar(first_q)
-    if first_tracked is None:
+        first_c = first_c.where(ConsumptionRecord.location_id == location_id)
+    first_moved: datetime | None = db.scalar(first_q)
+    starts = [d for d in (first_moved.date() if first_moved else None, db.scalar(first_c)) if d is not None]
+    if not starts:
         return []
-    start = max(as_of - timedelta(days=history_days - 1), first_tracked.date())
+    start = max(as_of - timedelta(days=history_days - 1), min(starts))
+    if start > as_of:
+        return []
 
     q = (
         select(ConsumptionRecord.date, func.sum(ConsumptionRecord.quantity))
@@ -84,14 +91,19 @@ def build_history(
     return [Observation(date=w, quantity=q) for w, q in sorted(weeks.items())]
 
 
-def inventory_snapshot(db: Session, resource_ids: list[int], location_id: int | None) -> InventorySnapshot:
+def inventory_snapshot(
+    db: Session, resource_ids: list[int], location_id: int | None, as_of: date | None = None
+) -> InventorySnapshot:
+    """Stock for planning at the cutoff `as_of` (default: the planning cutoff, yesterday)."""
+    as_of = as_of or planning_cutoff()
     current = reserved = 0
     lead_times = []
     deliveries = []
     for rid in resource_ids:
+        later = inventory_service.consumption_after(db, rid, as_of)
         for loc, (q, r) in inventory_service.stock_by_location(db, rid).items():
             if location_id is None or loc == location_id:
-                current += q
+                current += q + sum(v for (lc, _), v in later.items() if lc == loc)
                 reserved += r
         lead_times += [o.lead_time_days for o in procurement_service.current_offers(db, rid)]
         deliveries += [
@@ -101,6 +113,7 @@ def inventory_snapshot(db: Session, resource_ids: list[int], location_id: int | 
                 expected_date=d.expected_date,
                 quantity=d.quantity,
                 status=d.status,
+                overdue=d.expected_date <= as_of,
             )
             for d in procurement_service.open_deliveries_for(db, rid, location_id)
         ]
@@ -116,6 +129,11 @@ def inventory_snapshot(db: Session, resource_ids: list[int], location_id: int | 
 def _resolve_series(db: Session, req: ForecastGenerateRequest) -> tuple[SeriesDescriptor, list[int]]:
     if req.resource_id is not None:
         resource = get_resource(db, req.resource_id)
+        if not planning_service.is_planned(resource):
+            raise BusinessValidationError(
+                f"'{resource.name}' is reusable equipment: the ML component forecasts consumption of medicines and "
+                "consumables, not equipment use"
+            )
         return (
             SeriesDescriptor(
                 resource_id=resource.id,
@@ -181,7 +199,7 @@ def _run_from_rows(rows: list[Forecast]) -> ForecastRun:
 async def generate_forecast(
     db: Session, ml: MLClient, req: ForecastGenerateRequest, *, as_of: date | None = None
 ) -> ForecastGenerateResult:
-    as_of = as_of or date.today()
+    as_of = as_of or planning_cutoff()
     series, resource_ids = _resolve_series(db, req)
     if req.location_id is not None:
         get_location(db, req.location_id)
@@ -195,7 +213,7 @@ async def generate_forecast(
         location_id=req.location_id,
         historical_observations=history,
         forecast_horizons=req.horizons,
-        inventory=inventory_snapshot(db, resource_ids, req.location_id),
+        inventory=inventory_snapshot(db, resource_ids, req.location_id, as_of),
         metadata={"history_days": req.history_days, "as_of_date": as_of.isoformat()},
     )
     try:

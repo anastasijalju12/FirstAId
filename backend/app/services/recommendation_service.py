@@ -38,7 +38,8 @@ from app.schemas.recommendations import (
     RecommendationRead,
     RecommendationUpdate,
 )
-from app.services import alert_service, forecast_service, inventory_service, links, procurement_service
+from app.services import alert_service, forecast_service, inventory_service, links, planning_service, procurement_service
+from app.services.cutoff import planning_cutoff
 from app.services.lookup import get_location, get_resource, get_supplier, check_version
 
 DECIDABLE = (RecommendationStatus.PENDING, RecommendationStatus.MODIFIED)
@@ -102,18 +103,21 @@ def build_optimization_request(
 ) -> OptimizationRequest:
     resource = get_resource(db, resource_id)
     location = get_location(db, location_id)
-    snapshot = forecast_service.inventory_snapshot(db, [resource_id], location_id)
+    snapshot = forecast_service.inventory_snapshot(db, [resource_id], location_id, as_of)
+    later = inventory_service.consumption_after(db, resource_id, as_of)
     batches = db.scalars(
         select(InventoryBalance)
         .join(Batch, InventoryBalance.batch_id == Batch.id)
         .where(
             InventoryBalance.resource_id == resource_id,
             InventoryBalance.location_id == location_id,
-            InventoryBalance.quantity > InventoryBalance.reserved_quantity,
         )
         .order_by(Batch.expiry_date)
     ).all()
-    usable = inventory_service.usable_available_by_location(db, resource_id, as_of)
+    batch_available = {
+        b.batch_id: b.quantity - b.reserved_quantity + later.get((location_id, b.batch_id), 0) for b in batches
+    }
+    usable = inventory_service.usable_available_by_location(db, resource_id, as_of, planning_snapshot=True)
     org_locations = inventory_service.locations_of_org(db, location.organization_id)
     return OptimizationRequest(
         request_id=f"opt-{uuid.uuid4().hex[:16]}",
@@ -143,9 +147,10 @@ def build_optimization_request(
                 batch_id=b.batch_id,
                 batch_number=b.batch.batch_number,
                 expiry_date=b.batch.expiry_date,
-                available_quantity=b.available_quantity,
+                available_quantity=batch_available[b.batch_id],
             )
             for b in batches
+            if batch_available[b.batch_id] > 0
         ],
         supplier_offers=[
             SupplierOfferInfo(
@@ -188,8 +193,12 @@ def _validate_optimization(db: Session, request: OptimizationRequest, response: 
 
 
 async def optimize(db: Session, ml: MLClient, req: OptimizeRequest, *, as_of: date | None = None) -> OptimizeResult:
-    as_of = as_of or date.today()
-    get_resource(db, req.resource_id, require_active=True)
+    as_of = as_of or planning_cutoff()
+    resource = get_resource(db, req.resource_id, require_active=True)
+    if not planning_service.is_planned(resource):
+        raise BusinessValidationError(
+            f"'{resource.name}' is reusable equipment: it is not planned by the ML component"
+        )
     get_location(db, req.location_id)
 
     run = None if req.regenerate_forecast else forecast_service.latest_run(db, req.resource_id, req.location_id)

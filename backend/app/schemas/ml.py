@@ -75,10 +75,18 @@ class ExpectedDeliveryInfo(_Contract):
     expected_date: dt.date
     quantity: int = Field(gt=0)
     status: DeliveryStatus
+    overdue: bool = Field(
+        default=False,
+        description="Still open although expected_date <= as_of_date. Not to be counted as arriving (agreed 10.12.2026).",
+    )
 
 
 class InventorySnapshot(_Contract):
-    current_stock: int = Field(ge=0, description="Physical stock (includes reserved).")
+    current_stock: int = Field(
+        ge=0,
+        description="Physical stock (includes reserved) at the end of the cutoff day plus non-consumption movements "
+                    "recorded since; consumption after the cutoff is not subtracted (forecast day 0 covers it).",
+    )
     reserved_stock: int = Field(ge=0)
     available_stock: int = Field(ge=0, description="current_stock - reserved_stock")
     lead_time_days: int | None = Field(description="Shortest current supplier lead time; NULL if unknown.")

@@ -106,19 +106,31 @@ def run_scenario(client, db, ml, locations, *, resource_body, batched: bool):
     [bal] = stock["balances"]
     assert (bal["batch_number"] == "LOT-A") if batched else (bal["batch_id"] is None)
 
-    # 5. Record consumption -> balance and history updated.
-    ok(client.post(f"{API}/inventory/consumption", json={"resource_id": rid, "location_id": ward, "quantity": 60}), 201)
+    # 5. Record consumption -> balance and history updated. It is recorded for yesterday: the ML only gets
+    #    completed days (the planning cutoff is the last completed day).
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    ok(client.post(f"{API}/inventory/consumption", json={"resource_id": rid, "location_id": ward, "quantity": 60,
+                                                        "consumption_date": yesterday}), 201)
     assert balances(client, rid, ward)["total_quantity"] == 40
     history = movements(client, rid)
     assert sorted((m["movement_type"], m["quantity"]) for m in history) == [("CONSUMPTION", -60), ("RECEIPT", 100)]
     assert_ledger_consistent(db)
+
+    if not batched:
+        # 6. Reusable equipment is not planned by the ML component: no forecast, no recommendation.
+        for path, body in (("forecasts/generate", {"resource_id": rid, "location_id": ward}),
+                           ("recommendations/generate", {"resource_id": rid, "location_id": ward})):
+            r = client.post(f"{API}/{path}", json=body)
+            assert r.status_code == 422 and "equipment" in r.text, r.text
+        return resource, supplier, None
 
     # 6. Backend prepares history for ML -> mock returns 7/14/30 -> backend stores it.
     gen = ok(client.post(f"{API}/forecasts/generate", json={"resource_id": rid, "location_id": ward}), 201)
     sent = ml.forecast_requests[-1]
     assert sent.series.resource_id == rid and sent.location_id == ward
     assert sent.forecast_horizons == [7, 14, 30]
-    assert [(o.date, o.quantity) for o in sent.historical_observations] == [(TODAY, 60.0)]
+    assert [(o.date, o.quantity) for o in sent.historical_observations] == [(TODAY - timedelta(days=1), 60.0)]
+    assert sent.metadata["as_of_date"] == yesterday
     assert [p["horizon_days"] for p in gen["run"]["points"]] == [7, 14, 30]
     assert gen["run"]["is_simulated"] is True
     stored = ok(client.get(f"{API}/forecasts/{rid}", params={"location_id": ward}))
@@ -202,16 +214,14 @@ def test_acceptance_equipment(client, db, ml, locations):
         "name": "Volumetric infusion pump", "code": "ACC-PUMP", "category": "MEDICAL_EQUIPMENT", "unit": "pieces",
         "medical_equipment": {"manufacturer": "Example Devices", "model": "VP-1", "equipment_status": "OPERATIONAL"},
     })
-
-    # The user rejects the first suggestion; nothing is ordered.
-    rejected = ok(client.post(f"{API}/recommendations/{rec['id']}/reject", json={"note": "check budget"}))
-    assert rejected["status"] == "REJECTED"
-    assert ok(client.get(f"{API}/procurement")) == []
-    assert client.post(f"{API}/recommendations/{rec['id']}/accept").status_code == 409
-
-    # A new optimization run proposes again; this one is accepted unchanged.
-    [rec2] = ok(client.post(f"{API}/recommendations/generate", json={"resource_id": resource["id"], "location_id": locations["ward"]}), 201)["recommendations"]
-    assert rec2["id"] != rec["id"] and rec2["recommendation_type"] == "PURCHASE"
-    accept_and_receive(client, db, locations, resource, rec2, quantity=rec2["suggested_quantity"], batched=False)
-    [bal] = balances(client, resource["id"], locations["ward"])["balances"]
-    assert bal["batch_id"] is None
+    assert rec is None
+    ward = locations["ward"]
+    # Equipment is ordered by hand: purchase order -> expected delivery -> receipt (no batch).
+    po = ok(client.post(f"{API}/procurement", json={"supplier_id": supplier["id"], "items": [
+        {"resource_id": resource["id"], "destination_location_id": ward, "quantity": 2}]}), 201)
+    [delivery] = po["items"][0]["deliveries"]
+    assert balances(client, resource["id"], ward)["total_quantity"] == 40
+    ok(client.post(f"{API}/deliveries/{delivery['id']}/receive", json={"note": "arrived"}), 201)
+    [bal] = balances(client, resource["id"], ward)["balances"]
+    assert bal["batch_id"] is None and bal["quantity"] == 42
+    assert_ledger_consistent(db)

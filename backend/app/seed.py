@@ -350,12 +350,12 @@ class Simulation:
     async def ml_outputs(self) -> None:
         ml = MockMLClient()
         pairs = [("MED-PARA-500", "er"), ("MED-NACL-500", "er"), ("MED-CEF-1G", "sur"), ("MED-ENOX-40", "sur"),
-                 ("MED-AMOX-500", "er"), ("EQ-PULSOX", "er")]
+                 ("MED-AMOX-500", "er")]
         for code, loc_key in pairs:
             await recommendation_service.optimize(
                 self.db, ml,
                 OptimizeRequest(resource_id=self.resources[code].id, location_id=self.loc[loc_key].id),
-                as_of=self.today,
+                as_of=self.today - timedelta(days=1),  # the planning cutoff: the last completed day
             )
 
 

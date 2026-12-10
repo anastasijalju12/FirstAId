@@ -660,22 +660,44 @@ def stock_by_location(db: Session, resource_id: int) -> dict[int, tuple[int, int
     return {loc: (int(q), int(r)) for loc, q, r in rows}
 
 
-def usable_available_by_location(db: Session, resource_id: int, as_of: date | None = None) -> dict[int, int]:
-    """{location_id: available quantity excluding expired batches}."""
+def consumption_after(db: Session, resource_id: int, as_of: date) -> dict[tuple[int, int | None], int]:
+    """{(location_id, batch_id): units consumed on days after `as_of`} (by the consumption record's date).
+
+    The planning snapshot adds these back: it is the stock at the end of the cutoff day plus every non-consumption
+    movement recorded since (receipts, transfers, adjustments). Consumption after the cutoff is left out because
+    the forecast's day 0 covers it."""
+    rows = db.execute(
+        select(StockMovement.location_id, StockMovement.batch_id, func.sum(-StockMovement.quantity))
+        .join(ConsumptionRecord, ConsumptionRecord.stock_movement_id == StockMovement.id)
+        .where(StockMovement.resource_id == resource_id, ConsumptionRecord.date > as_of)
+        .group_by(StockMovement.location_id, StockMovement.batch_id)
+    ).all()
+    return {(loc, b): int(q) for loc, b, q in rows if q}
+
+
+def usable_available_by_location(
+    db: Session, resource_id: int, as_of: date | None = None, *, planning_snapshot: bool = False
+) -> dict[int, int]:
+    """{location_id: available quantity excluding expired batches}. planning_snapshot=True adds back consumption
+    recorded for days after `as_of` (see consumption_after)."""
     as_of = as_of or date.today()
     rows = db.execute(
         select(
             InventoryBalance.location_id,
-            func.coalesce(func.sum(InventoryBalance.quantity - InventoryBalance.reserved_quantity), 0),
+            InventoryBalance.batch_id,
+            InventoryBalance.quantity - InventoryBalance.reserved_quantity,
         )
         .outerjoin(Batch, InventoryBalance.batch_id == Batch.id)
         .where(
             InventoryBalance.resource_id == resource_id,
             or_(Batch.id.is_(None), Batch.expiry_date.is_(None), Batch.expiry_date >= as_of),
         )
-        .group_by(InventoryBalance.location_id)
     ).all()
-    return {loc: int(a) for loc, a in rows}
+    later = consumption_after(db, resource_id, as_of) if planning_snapshot else {}
+    out: dict[int, int] = {}
+    for loc, batch_id, a in rows:
+        out[loc] = out.get(loc, 0) + int(a) + later.get((loc, batch_id), 0)
+    return out
 
 
 def ledger_mismatches(db: Session) -> list[dict]:

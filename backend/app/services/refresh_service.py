@@ -25,10 +25,11 @@ from app.core.database import get_engine, get_sessionmaker, utcnow
 from app.core.errors import ConflictError
 from app.integrations.ml_client import MLClient
 from app.models import InventoryBalance, JobRun, Location, Resource, StockMovement
-from app.models.enums import JobStatus, JobTrigger, NotificationType
+from app.models.enums import JobStatus, JobTrigger, NotificationType, ResourceCategory
 from app.schemas.jobs import JobRunRead, RefreshStatus
 from app.schemas.recommendations import OptimizeRequest
 from app.services import alert_service, notification_service, recommendation_service
+from app.services.cutoff import planning_cutoff
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +95,8 @@ def is_running() -> bool:
 
 
 def candidate_pairs() -> list[tuple[int, int]]:
-    """(resource, location) pairs worth planning: active resource, and stock rows or movements at that location."""
+    """(resource, location) pairs worth planning: active consumable resource (reusable equipment is not planned by
+    the ML component), and stock rows or movements at that location."""
     with get_sessionmaker()() as db:
         seen = union(
             select(InventoryBalance.resource_id, InventoryBalance.location_id),
@@ -104,7 +106,7 @@ def candidate_pairs() -> list[tuple[int, int]]:
             select(seen.c.resource_id, seen.c.location_id)
             .join(Resource, Resource.id == seen.c.resource_id)
             .join(Location, Location.id == seen.c.location_id)
-            .where(Resource.is_active.is_(True))
+            .where(Resource.is_active.is_(True), Resource.category != ResourceCategory.MEDICAL_EQUIPMENT)
             .order_by(seen.c.resource_id, seen.c.location_id)
         ).all()
     return [(r, loc) for r, loc in rows]
@@ -222,7 +224,7 @@ async def run(ml: MLClient, trigger: JobTrigger, *, now: datetime | None = None)
             return None
         log.info("Refresh all recommendations started (%s, %s)", trigger.value, now.isoformat())
         try:
-            summary = await refresh_all(ml, as_of=now.date())
+            summary = await refresh_all(ml, as_of=planning_cutoff(now))
             status = JobStatus.PARTIAL if summary["failed"] else JobStatus.SUCCEEDED
         except Exception as exc:  # noqa: BLE001
             log.exception("Refresh all recommendations failed")

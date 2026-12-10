@@ -29,9 +29,12 @@ export default function ForecastsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [recs, setRecs] = useState<Recommendation[] | null>(null);
 
+  // Reusable equipment is not forecast by the ML component (it needs capacity planning, not consumption forecasts).
+  const planned = lookups.resources.filter((r) => r.category !== "MEDICAL_EQUIPMENT");
+  const plannedOptions = planned.map((r) => ({ value: r.id, label: `${r.name} (${r.code})${r.is_active ? "" : " – inactive"}` }));
   useEffect(() => {
-    if (!resourceId && lookups.resources.length) setResourceId(String(lookups.resources[0].id));
-  }, [lookups.resources, resourceId]);
+    if (!resourceId && planned.length) setResourceId(String(planned[0].id));
+  }, [planned, resourceId]);
 
   const { data, error, loading, reload } = useLoad(
     () => (resourceId
@@ -74,7 +77,7 @@ export default function ForecastsPage() {
       <h1 className="text-xl font-semibold text-slate-900">Forecasts</h1>
       <Card>
         <div className="grid items-end gap-3 md:grid-cols-5">
-          <Field label="Resource"><Select value={resourceId} onChange={(v) => { setResourceId(v); setRecs(null); }} options={lookups.resourceOptions} /></Field>
+          <Field label="Resource"><Select value={resourceId} onChange={(v) => { setResourceId(v); setRecs(null); }} options={plannedOptions} /></Field>
           <Field label="Location"><Select value={locationId} onChange={(v) => { setLocationId(v); setRecs(null); }} options={lookups.locationOptions} placeholder="All locations" /></Field>
           <Field label="History"><Select value={historyDays} onChange={setHistoryDays} options={[30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `Last ${d} days` }))} /></Field>
           <Button onClick={() => run("forecast")} disabled={!resourceId || busy !== null}>{busy === "forecast" ? "Generating…" : "Generate forecast"}</Button>
