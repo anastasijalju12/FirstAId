@@ -8,13 +8,11 @@ FirstAId plans the stock and early procurement of medicines and medical equipmen
 
 It raises alerts for expiring, expired and low stock, delayed deliveries and predicted shortages. Local users (wards) send order requests that administrators approve.
 
-> All demo data is synthetic. Forecasts and recommendations come from the ML service in `ml-service/` (person 2's model and decision engine). A built-in mock is only a fallback; its results are marked **SIMULATED** and are arithmetic, not predictions.
-
 More documentation:
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md): the app page by page, for administrators and local users.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data model, stock rules, jobs and ML integration.
-- [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md): the JSON contract between the backend and the ML service (1.0 and 2.0).
+- [docs/ML_CONTRACT.md](docs/ML_CONTRACT.md): the JSON contract between the backend and the ML service.
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions with their reasons, in the order they were made.
 - [docs/SPEC.md](docs/SPEC.md): the original specification.
 
@@ -91,10 +89,10 @@ The backend waits until `db` and `ml` are healthy.
 
 ### The ML service
 
-The `ml` container runs the code in `ml-service/src/ml`: the Chronos-Bolt-Tiny forecasting model, the adaptive safety stock and the decision engine, with contract 2.0.
+The `ml` container runs the code in `ml-service/src/ml`: the Chronos-Bolt-Tiny forecasting model, the adaptive safety stock and the decision engine.
 
-- **Origin.** The code was copied from person 2's repository (branch `contract-v2`). FirstAId is now its main source; see [ml-service/UPSTREAM.md](ml-service/UPSTREAM.md).
-- **Offline build.** If HTTPS inside Docker is blocked (for example by an antivirus that inspects it), run `python ml-service\docker\vendor.py` once on the host. It downloads and verifies the same inputs into `ml-service\vendor\` (about 320 MB, git-ignored). The build then needs no network.
+- **Origin.** The code was copied from a teammate's repository (branch `contract-v2`). FirstAId is now its main source; see [ml-service/UPSTREAM.md](ml-service/UPSTREAM.md).
+- **Offline build.** If HTTPS inside Docker is blocked, run `python ml-service\docker\vendor.py` once on the host. It downloads and verifies the same inputs into `ml-service\vendor\` (about 320 MB, git-ignored). The build then needs no network.
 - **More:** details, tests and measured timings are in [ml-service/docker/README.md](ml-service/docker/README.md).
 
 ### Fallback without the ML service
